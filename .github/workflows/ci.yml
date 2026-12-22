@@ -1,0 +1,111 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    name: Lint and lockfile
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - name: The lockfile matches pyproject.toml
+        run: uv lock --check
+      - name: Lint (ruff; the rules are in pyproject.toml)
+        run: uv run ruff check
+      - name: No machine paths or e-mail addresses in the repository
+        run: |
+          if git grep -nIE '(/home/[A-Za-z0-9._-]+/|/Users/[A-Za-z0-9._-]+/|[A-Za-z]:\\Users\\[A-Za-z0-9._-]+|[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+\.[A-Za-z]{2,})' -- . ':!uv.lock' ':!docs/package-lock.json'; then
+            echo "A machine path or an e-mail address is in the repository (see above)."
+            exit 1
+          fi
+
+  train-example:
+    name: Training examples (no game)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - name: The example's policy trains, saves, loads and acts (PPO and RecurrentPPO, on a dummy environment)
+        run: uv run --extra train pytest -q tests/test_example_training.py
+      - name: The other algorithm examples train a few steps on the fake mod and save their model
+        run: uv run --extra train pytest -q tests/test_algorithm_examples.py
+        env:
+          SDL_VIDEODRIVER: dummy
+
+  test:
+    name: Tests (Python ${{ matrix.python }})
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ["3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uv python install ${{ matrix.python }}
+      - run: uv sync --python ${{ matrix.python }}
+      # CI does not have the game: the tests use the fake mod. They also check that the generated reference page (docs/content/reference/spaces.md) is up to date.
+      - run: uv run --python ${{ matrix.python }} pytest -q
+        env:
+          SDL_VIDEODRIVER: dummy
+
+  docs:
+    name: Documentation site
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: docs/package-lock.json
+      - name: Site address for this repository's GitHub Pages
+        run: |
+          echo "DOCS_URL=https://${GITHUB_REPOSITORY_OWNER,,}.github.io" >> "$GITHUB_ENV"
+          echo "DOCS_BASE_URL=/${GITHUB_REPOSITORY#*/}/" >> "$GITHUB_ENV"
+          echo "REPO_URL=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" >> "$GITHUB_ENV"
+      - run: npm ci
+        working-directory: docs
+      - name: Build (fails on any broken link, anchor or image)
+        run: npm run build
+        working-directory: docs
+      - name: Serve the built site and check that every page answers
+        working-directory: docs
+        run: |
+          npx docusaurus serve --port 3000 --no-open > serve.log 2>&1 &
+          for i in $(seq 30); do curl -fs "http://localhost:3000${DOCS_BASE_URL}" > /dev/null && break; sleep 1; done
+          pages=$(grep -oE "<loc>[^<]+</loc>" build/sitemap.xml | sed -E "s#<loc>${DOCS_URL}##; s#</loc>##")
+          test -n "$pages"
+          for p in $pages; do
+            curl -fsS "http://localhost:3000${p}" | grep -q "amongus-rl" || { echo "page failed: $p"; exit 1; }
+          done
+          echo "$(echo "$pages" | wc -w) pages answered"
+      - name: Keep the site for the deployment
+        if: github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: docs/build
+
+  deploy-docs:
+    name: Publish the documentation (GitHub Pages)
+    needs: [lint, test, train-example, docs]
+    if: github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

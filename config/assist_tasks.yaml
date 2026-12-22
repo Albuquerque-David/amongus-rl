@@ -1,0 +1,112 @@
+# Task durations in the assisted mode.
+# Seconds of GAME TIME per minigame opening: after that time, with the minigame open, the mod completes the step (one visit to the console).
+# Types in `single_session` do all the game's steps in the SAME opening (sheets, asteroids, reactor rounds): the time covers the whole session.
+# Order: maps.<Map>.tasks.<Type> > tasks.<Type> > by_length.<Category> > default_seconds.
+# PROVISIONAL INITIAL values (per category); calibrate them against your own measurements.
+level: assisted         # human | assisted | instant (instant ignores the times)
+default_seconds: 8      # used if the task does not appear in any table below
+emergency_seconds: 3    # emergency button: time (game seconds) until the meeting is called
+meeting: true           # assisted meeting: the agent votes through a semantic action (the `target` part of the action); Proceed is automatic
+by_length:
+  Common: 8
+  Short: 6
+  Long: 12
+tasks: {}        # durations per task type, valid on every map
+repairs:         # sabotage repairs (a crewmate at the repair console): game seconds of the repair minigame, per sabotage; the reactor needs TWO players on its two consoles at once
+  lights: 6
+  comms: 6
+  reactor: 4
+  oxygen: 6
+single_session:  # types whose minigame does all the steps in a single opening (the time above counts per session, not per item)
+  - CleanO2Filter
+  - ClearAsteroids
+  - StartReactor
+maps:
+  Skeld:
+    tasks:
+      AlignEngineOutput: 12   # Long
+      ChartCourse: 6   # Short
+      CleanO2Filter: 6   # Short
+      ClearAsteroids: 12   # Long
+      DivertPower: 6   # Short
+      FuelEngines: 12   # Long
+      InspectSample: 12   # Long
+      PrimeShields: 6   # Short
+      StabilizeSteering: 6   # Short
+      StartReactor: 12   # Long
+      SubmitScan: 12   # Long
+      SwipeCard: 8   # Common
+      UnlockManifolds: 6   # Short
+      UploadData: 6   # Short
+      VentCleaning: 6   # Short
+  MiraHQ:
+    tasks:
+      AssembleArtifact: 6   # Short
+      BuyBeverage: 6   # Short
+      ChartCourse: 6   # Short
+      CleanO2Filter: 6   # Short
+      DivertPower: 12   # Long
+      EmptyGarbage: 6   # Short
+      FixWiring: 8   # Common
+      MeasureWeather: 6   # Short
+      PrimeShields: 6   # Short
+      RunDiagnostics: 6   # Short
+      SortSamples: 6   # Short
+      UnlockManifolds: 6   # Short
+      VentCleaning: 6   # Short
+      WaterPlants: 12   # Long
+  Polus:
+    tasks:
+      ChartCourse: 6   # Short
+      ClearAsteroids: 6   # Short
+      EmptyGarbage: 6   # Short
+      FillCanisters: 6   # Short
+      FixWeatherNode: 6   # Short
+      FixWiring: 8   # Common
+      FuelEngines: 12   # Long
+      MonitorOxygen: 6   # Short
+      RebootWifi: 12   # Long
+      RecordTemperature: 6   # Short
+      RepairDrill: 6   # Short
+      ReplaceWaterJug: 12   # Long
+      StartReactor: 12   # Long
+      StoreArtifacts: 6   # Short
+      UnlockManifolds: 6   # Short
+      UploadData: 12   # Long
+  Airship:
+    tasks:
+      CalibrateDistributor: 12   # Long
+      CleanToilet: 6   # Short
+      Decontaminate: 6   # Short
+      DivertPower: 6   # Short
+      DressMannequin: 6   # Short
+      EmptyGarbage: 12   # Long
+      EnterIdCode: 8   # Common
+      MakeBurger: 6   # Short
+      PolishRuby: 6   # Short
+      PutAwayPistols: 6   # Short
+      RewindTapes: 12   # Long
+      SortRecords: 6   # Short
+      StartFans: 12   # Long
+      UnlockSafe: 12   # Long
+      UploadData: 12   # Long
+  Fungle:
+    tasks:
+      AssembleArtifact: 6   # Short
+      BuildSandcastle: 6   # Short
+      CollectSamples: 8   # Common
+      CollectShells: 6   # Short
+      CollectVegetables: 12   # Long
+      CrankGenerator: 6   # Short
+      ExtractFuel: 12   # Long
+      FixAntenna: 6   # Short
+      FixWiring: 6   # Short
+      HoistSupplies: 12   # Long
+      MonitorMushroom: 6   # Short
+      PlayVideogame: 6   # Short
+      PolishGem: 12   # Long
+      RecordTemperature: 6   # Short
+      ReplaceWaterJug: 12   # Long
+      TestFrisbee: 6   # Short
+      TuneRadio: 6   # Short
+      WaterPlants: 12   # Long

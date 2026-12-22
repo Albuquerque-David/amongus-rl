@@ -1,0 +1,379 @@
+/*
+ * The site's theme: neutral (white, greys, near-black) with one accent, used only for links and the main button. The accent is a crewmate
+ * colour picked in the navbar (src/components/CrewColorPicker; Red by default), which sets the --ifm-color-primary* variables at run time.
+ * Blocks are flat: thin grey borders and white space, no tinted backgrounds or shadows. Headings use Chakra Petch (square, like the ship's console screens),
+ * the text Atkinson Hyperlegible Next and the code Atkinson Hyperlegible Mono. The fonts are served from static/fonts
+ * (SIL Open Font License, see the OFL-*.txt files there): no request goes to a font service.
+ */
+
+@font-face {
+  font-family: 'Atkinson Hyperlegible Next';
+  font-style: normal;
+  font-weight: 200 800;
+  font-display: swap;
+  src: url('/fonts/atkinson-next.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Atkinson Hyperlegible Next';
+  font-style: italic;
+  font-weight: 200 800;
+  font-display: swap;
+  src: url('/fonts/atkinson-next-italic.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Atkinson Hyperlegible Mono';
+  font-style: normal;
+  font-weight: 200 800;
+  font-display: swap;
+  src: url('/fonts/atkinson-mono.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Chakra Petch';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('/fonts/chakra-petch-600.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Chakra Petch';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('/fonts/chakra-petch-700.woff2') format('woff2');
+}
+
+:root {
+  /* palette */
+  --aurl-hull: #f4f4f5;
+  --aurl-hull-strong: #e4e4e7;
+  --aurl-ink: #18181b;
+  --aurl-ink-2: #52525b;
+  --aurl-line: #e4e4e7;
+  --aurl-visor: #d71e22;
+  --aurl-task: #23803a;
+  --aurl-alert: #d71e22;
+  --aurl-outline: #d4d4d8;
+  --aurl-display: 'Chakra Petch', 'Atkinson Hyperlegible Next', system-ui, sans-serif;
+
+  --ifm-color-primary: #d71e22;
+  --ifm-color-primary-dark: #ad3327;
+  --ifm-color-primary-darker: #a33126;
+  --ifm-color-primary-darkest: #86281f;
+  --ifm-color-primary-light: #c94a3d;
+  --ifm-color-primary-lighter: #cc5245;
+  --ifm-color-primary-lightest: #d46a5f;
+  --ifm-color-success: var(--aurl-task);
+  --ifm-color-danger: var(--aurl-alert);
+
+  --ifm-background-color: #ffffff;
+  --ifm-font-color-base: var(--aurl-ink);
+  --ifm-heading-color: var(--aurl-ink);
+  --ifm-font-family-base: 'Atkinson Hyperlegible Next', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --ifm-font-family-monospace: 'Atkinson Hyperlegible Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --ifm-heading-font-family: var(--aurl-display);
+  --ifm-font-size-base: 106.25%; /* 17px: the text face is open and benefits from a little more size */
+  --ifm-line-height-base: 1.6;
+  --ifm-heading-font-weight: 700;
+  --ifm-code-font-size: 90%;
+  --ifm-code-background: var(--aurl-hull);
+  --ifm-code-border-radius: 6px;
+  --ifm-pre-background: transparent;
+  --ifm-global-radius: 10px;
+  --ifm-toc-border-color: var(--aurl-line);
+  --ifm-hr-border-color: var(--aurl-line);
+  --ifm-table-border-color: var(--aurl-line);
+  --ifm-table-head-background: transparent;
+  --ifm-table-stripe-background: transparent;
+  --ifm-navbar-shadow: none;
+  --ifm-menu-color-background-active: var(--aurl-hull);
+  --ifm-footer-background-color: #18181b;
+  --docusaurus-highlighted-code-line-bg: rgba(192, 57, 43, 0.08);
+}
+
+[data-theme='dark'] {
+  color-scheme: dark; /* dark scrollbars and form controls */
+  --aurl-hull: #1c1c1f;
+  --aurl-hull-strong: #27272a;
+  --aurl-ink: #ededed;
+  --aurl-ink-2: #a1a1aa;
+  --aurl-line: #2e2e33;
+  --aurl-visor: #ff7a6b;
+  --aurl-task: #63d276;
+  --aurl-alert: #ff7a6b;
+  --aurl-outline: #3f3f46;
+
+  --ifm-color-primary: #ff7a6b;
+  --ifm-color-primary-dark: #ff5f4d;
+  --ifm-color-primary-darker: #ff5240;
+  --ifm-color-primary-darkest: #f02e1a;
+  --ifm-color-primary-light: #ff958a;
+  --ifm-color-primary-lighter: #ffa399;
+  --ifm-color-primary-lightest: #ffc9c2;
+
+  --ifm-background-color: #111113;
+  --ifm-background-surface-color: #161618;
+  --ifm-navbar-background-color: #111113;
+  --ifm-footer-background-color: #0b0b0c;
+  --docusaurus-highlighted-code-line-bg: rgba(255, 122, 107, 0.10);
+}
+
+/* ---------- type ---------- */
+
+h1,
+h2,
+.markdown h1,
+.markdown h2 {
+  font-family: var(--aurl-display);
+  letter-spacing: -0.01em;
+}
+.markdown h1:first-child {
+  font-size: 2.6rem;
+  line-height: 1.1;
+}
+.markdown h2 {
+  margin-top: 2.6rem;
+  padding-top: 1.2rem;
+  border-top: 1px solid var(--aurl-line);
+}
+h3,
+h4 {
+  font-family: var(--ifm-font-family-base);
+  font-weight: 700;
+}
+.markdown {
+  --ifm-h1-vertical-rhythm-bottom: 1;
+}
+.markdown p,
+.markdown li {
+  max-width: 78ch;
+}
+
+/* ---------- navbar, sidebar, footer ---------- */
+
+.navbar {
+  border-bottom: 1px solid var(--aurl-line);
+}
+.navbar__title {
+  font-family: var(--aurl-display);
+  font-weight: 700;
+  font-size: 1.15rem;
+  letter-spacing: 0.01em;
+}
+.menu__link {
+  font-size: 0.94rem;
+}
+.menu__link--active:not(.menu__link--sublist) {
+  font-weight: 700;
+  box-shadow: inset 3px 0 0 var(--ifm-color-primary);
+  border-radius: 0 6px 6px 0;
+}
+.menu__list-item-collapsible .menu__link--sublist-caret,
+.menu__caret {
+  font-weight: 600;
+}
+.footer--dark {
+  background-color: #18181b;
+  --ifm-footer-link-color: #e4e4e7;
+  --ifm-footer-color: #a1a1aa;
+}
+.footer__copyright {
+  max-width: 78ch;
+  margin: 0 auto;
+  font-size: 0.85rem;
+  line-height: 1.5;
+}
+
+/* ---------- code ---------- */
+
+code {
+  border: 1px solid var(--aurl-line);
+  padding: 0.05rem 0.3rem;
+}
+a code {
+  color: inherit;
+}
+.theme-code-block {
+  border: 1px solid var(--aurl-line);
+  box-shadow: none;
+}
+.theme-code-block code {
+  border: 0;
+  padding: var(--ifm-pre-padding);
+}
+[data-theme='dark'] .theme-code-block {
+  border-color: var(--aurl-hull-strong);
+}
+[data-theme='dark'] .footer--dark {
+  background-color: #0b0b0c;
+  border-top: 1px solid var(--aurl-line);
+}
+
+/* ---------- tables ---------- */
+
+.markdown table {
+  font-size: 0.92rem;
+  line-height: 1.5;
+  border-collapse: collapse;
+  border-radius: 8px;
+}
+.markdown table thead tr {
+  border-bottom: 1px solid var(--aurl-outline);
+}
+.markdown table th {
+  font-weight: 700;
+  text-align: left;
+}
+.markdown table td,
+.markdown table th {
+  border-left: 0;
+  border-right: 0;
+  padding: 0.5rem 0.8rem;
+  vertical-align: top;
+}
+.markdown table tr {
+  border-top: 1px solid var(--aurl-line);
+}
+
+/* ---------- notes (blockquotes) and admonitions ---------- */
+
+.markdown blockquote {
+  --ifm-blockquote-color: var(--aurl-ink);
+  border-left: 3px solid var(--ifm-color-primary);
+  background: transparent;
+  border-radius: 0 8px 8px 0;
+  padding: 0.8rem 1.1rem;
+}
+.markdown blockquote > :last-child {
+  margin-bottom: 0;
+}
+.alert {
+  border-radius: 8px;
+  box-shadow: none;
+}
+
+/* ---------- figures ---------- */
+
+.markdown img {
+  border-radius: 6px;
+}
+/* GitHub-style themed images: a figure exists twice, as <name>-light and <name>-dark; the page shows the one for the current theme. */
+[data-theme='light'] img[src$='#gh-dark-mode-only'],
+[data-theme='dark'] img[src$='#gh-light-mode-only'] {
+  display: none;
+}
+/* <video> in a page (see src/theme/MDXComponents.js) */
+.markdown video {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 8px;
+  border: 1px solid var(--aurl-line);
+  background: #000;
+}
+.video-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1rem;
+  margin: 1.2rem 0 0.4rem;
+}
+.video-pair p {
+  margin: 0.4rem 0 0;
+  font-size: 0.9rem;
+  color: var(--aurl-ink-2);
+}
+@media (max-width: 700px) {
+  .video-pair {
+    grid-template-columns: 1fr;
+  }
+}
+.docusaurus-mermaid-container {
+  margin: 1.2rem 0;
+  text-align: center;
+}
+/* keep the sequence diagrams' messages readable on the dark background, whichever Mermaid theme drew them */
+[data-theme='dark'] .docusaurus-mermaid-container .messageText {
+  fill: var(--aurl-ink) !important;
+}
+[data-theme='dark'] .docusaurus-mermaid-container .messageLine0,
+[data-theme='dark'] .docusaurus-mermaid-container .messageLine1,
+[data-theme='dark'] .docusaurus-mermaid-container .actor-line {
+  stroke: var(--aurl-ink-2) !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    scroll-behavior: auto !important;
+  }
+}
+
+/* ---------- keep the accent for links in the text and the main button ---------- */
+
+:root {
+  --ifm-menu-color-background-active: transparent;
+  --ifm-menu-color-active: var(--aurl-ink);
+  --ifm-breadcrumb-item-background-active: transparent;
+  --ifm-navbar-link-hover-color: var(--aurl-ink);
+  --ifm-navbar-link-active-color: var(--aurl-ink);
+}
+.navbar__link--active {
+  font-weight: 700;
+}
+.breadcrumbs__item--active .breadcrumbs__link {
+  color: var(--aurl-ink);
+  font-weight: 700;
+}
+
+/* ---------- the crew colour in a few more places (it follows the picker) ---------- */
+
+.navbar__title {
+  color: var(--ifm-color-primary);
+}
+.markdown h2 {
+  position: relative;
+}
+.markdown h2::before {
+  content: '';
+  position: absolute;
+  top: -1px;
+  left: 0;
+  width: 3rem;
+  border-top: 2px solid var(--ifm-color-primary);
+}
+::selection {
+  background: color-mix(in srgb, var(--ifm-color-primary) 28%, transparent);
+}
+.markdown ul > li::marker {
+  color: var(--ifm-color-primary);
+}
+.markdown ol > li::marker {
+  color: var(--ifm-color-primary);
+  font-weight: 700;
+}
+.markdown table thead tr {
+  border-bottom: 2px solid var(--ifm-color-primary);
+}
+.theme-code-block {
+  border-left: 3px solid var(--ifm-color-primary);
+}
+
+/* links in the text: the underline grows from the left on hover */
+.markdown a:not(.hash-link):not(.card),
+.footer__link-item {
+  text-decoration: none;
+  background-image: linear-gradient(currentColor, currentColor);
+  background-repeat: no-repeat;
+  background-position: 0 100%;
+  background-size: 0% 1.5px;
+  transition: background-size 220ms ease;
+}
+.markdown a:not(.hash-link):not(.card):hover,
+.footer__link-item:hover {
+  text-decoration: none;
+  background-size: 100% 1.5px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .markdown a:not(.hash-link):not(.card),
+  .footer__link-item {
+    transition: none;
+  }
+}

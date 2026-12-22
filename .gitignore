@@ -1,0 +1,38 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+
+# Virtual environments
+.venv
+
+# Local working material (do not publish)
+*.pdf
+
+# Third-party downloads/extractions (e.g. BepInEx); they go in the game folder, not here
+bepinex/
+
+# Tests / recordings / mod build artifacts
+.pytest_cache/
+.ruff_cache/
+matches/
+mod/**/bin/
+mod/**/obj/
+tools/**/bin/
+tools/**/obj/
+
+# Local outputs: measurements, the map geometry extracted from the game, training runs (default output folder of the scripts)
+measurements/
+
+# Local working material, not published: development notes, auxiliary scripts, archive, and the assistant's instructions and settings
+local/
+CLAUDE.md
+.claude/
+
+# Documentation site (Docusaurus): dependencies and generated files
+docs/node_modules/
+docs/.docusaurus/
+docs/build/

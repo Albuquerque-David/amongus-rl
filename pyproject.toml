@@ -1,0 +1,75 @@
+[project]
+name = "amongus-rl"
+version = "0.1.0"
+description = "RL/MARL environment (PettingZoo Parallel + Gymnasium) on the real Among Us, through a BepInEx mod. Not affiliated with or endorsed by Innersloth."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.11"
+dependencies = [
+    "numpy>=1.26",
+    "gymnasium>=1.0",
+    "pettingzoo>=1.24",
+    "pyyaml>=6.0.4",
+]
+
+[project.optional-dependencies]
+viz = [
+    "kaleido>=1.0",
+    "pillow>=10",
+    "plotly>=5.20",
+    "pygame>=2.5",
+    "seaborn>=0.13",
+]
+tb = [
+    "tensorboard>=2.15",
+    "tensorboardx>=2.6",
+]
+train = [
+    "sb3-contrib>=2.9.2",
+    "stable-baselines3>=2.3",
+    "torch>=2.15.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "pygame>=2.5",
+    "tensorboardx>=2.6",
+    "tensorboard>=2.15",
+    "plotly>=5.20",
+    "kaleido>=1.0",
+    "pillow>=10",
+    "seaborn>=0.13",
+    "ruff>=0.17.8",
+]
+
+[build-system]
+requires = ["uv_build>=0.12.3,<0.13.0"]
+build-backend = "uv_build"
+
+[tool.ruff]
+line-length = 250   # long lines are the house style; the linter looks for real mistakes, not layout
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "B", "I"]   # pycodestyle errors, pyflakes, bugbear, import order
+ignore = ["B019", "B904", "B905"]            # cached methods, `raise ... from`, `zip(strict=)`: style, not bugs here
+
+[tool.ruff.lint.per-file-ignores]
+"scripts/watch_parallel.py" = ["B023"]   # the step closures run within the same loop iteration (thread pool map), so they see the right values
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+filterwarnings = [
+    # Internal PettingZoo warning: pettingzoo.test imports connect_four_v3 through the old path.
+    "ignore:The old environment creation API:DeprecationWarning",
+]
+
+# PyTorch for the training example only (the `train` extra): the CPU build, which is far smaller than the default CUDA one.
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.uv.sources]
+torch = { index = "pytorch-cpu" }

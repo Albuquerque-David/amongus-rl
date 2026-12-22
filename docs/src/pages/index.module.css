@@ -1,0 +1,465 @@
+/* The landing page. One bold element: the hero video in a thick cartoon outline, like the game's own art. The rest stays quiet. */
+
+.main {
+  --page-max: 1180px;
+  padding: 0 1.25rem 4rem;
+}
+
+.hero {
+  max-width: var(--page-max);
+  margin: 0 auto;
+  padding: 3.5rem 0 3rem;
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  gap: 3rem;
+  align-items: center;
+}
+
+.title {
+  font-family: var(--aurl-display);
+  font-size: clamp(2.4rem, 4.6vw, 3.9rem);
+  line-height: 1.02;
+  letter-spacing: -0.02em;
+  margin: 0 0 1.2rem;
+  text-wrap: balance;
+}
+
+.lead {
+  font-size: 1.12rem;
+  line-height: 1.6;
+  color: var(--aurl-ink-2);
+  max-width: 34rem;
+  margin-bottom: 1.8rem;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.8rem;
+}
+
+.primary,
+.secondary {
+  display: inline-block;
+  font-family: var(--ifm-font-family-base);
+  font-weight: 700;
+  font-size: 1rem;
+  line-height: 1;
+  padding: 0.85rem 1.3rem;
+  border-radius: 999px;
+  border: 1px solid var(--aurl-outline);
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+.primary {
+  background: var(--aurl-accent-fill, var(--ifm-color-primary));
+  border-color: var(--aurl-accent-shadow, var(--ifm-color-primary));
+  color: var(--aurl-on-accent, #fff);
+}
+.secondary {
+  background: transparent;
+  color: var(--aurl-ink);
+}
+.primary:hover,
+.secondary:hover {
+  text-decoration: none;
+  color: inherit;
+}
+.primary:hover {
+  color: var(--aurl-on-accent, #fff);
+  filter: brightness(0.92);
+}
+.secondary:hover {
+  border-color: var(--aurl-ink-2);
+}
+.primary:focus-visible,
+.secondary:focus-visible {
+  outline: 2px solid var(--ifm-color-primary);
+  outline-offset: 3px;
+}
+
+.heroMedia {
+  margin: 0;
+}
+.frame {
+  border: 1px solid var(--aurl-line);
+  border-radius: 12px;
+  overflow: hidden;
+  background: #000;
+  aspect-ratio: 1280 / 784;
+}
+.video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.caption {
+  margin-top: 1.1rem;
+  font-size: 0.92rem;
+  line-height: 1.5;
+  color: var(--aurl-ink-2);
+  max-width: 44rem;
+}
+
+.section {
+  max-width: var(--page-max);
+  margin: 0 auto;
+  padding: 3rem 0 0.5rem;
+  border-top: 1px solid var(--aurl-line);
+}
+.section h2 {
+  font-family: var(--aurl-display);
+  font-size: 1.9rem;
+  margin: 0 0 1.4rem;
+}
+.sectionHead {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 1rem;
+  margin-bottom: 1.4rem;
+}
+.sectionHead h2 {
+  margin: 0;
+}
+.note {
+  margin-top: 1rem;
+  color: var(--aurl-ink-2);
+  font-size: 0.95rem;
+  max-width: 72ch;
+}
+
+.pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1.5rem;
+}
+.pair figure {
+  margin: 0;
+}
+.pair video {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 10px;
+  border: 1px solid var(--aurl-line);
+  background: #000;
+  aspect-ratio: 1280 / 784;
+}
+.pair figcaption {
+  margin-top: 0.7rem;
+  font-size: 0.95rem;
+  line-height: 1.5;
+  max-width: 52ch;
+}
+
+.pipeline {
+  list-style: none;
+  margin: 0 0 1.4rem;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 1.6rem;
+  counter-reset: none;
+}
+.pipeline li {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+.pipeline li + li::before {
+  content: '';
+  position: absolute;
+  top: 1.3rem;
+  left: -1.6rem;
+  width: 1.6rem;
+  border-top: 1px solid var(--ifm-color-primary);
+}
+.node {
+  display: block;
+  font-weight: 700;
+  padding: 0.65rem 0.8rem;
+  border: 1px solid var(--aurl-outline);
+  border-radius: 999px;
+  background: transparent;
+  text-align: center;
+}
+.pipeline li:last-child .node {
+  border-color: var(--ifm-color-primary);
+  color: var(--ifm-color-primary);
+}
+.nodeDetail {
+  font-size: 0.88rem;
+  color: var(--aurl-ink-2);
+  text-align: center;
+  line-height: 1.4;
+}
+
+.features {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  column-gap: 2.5rem;
+  row-gap: 2rem;
+  margin-bottom: 1rem;
+}
+.feature {
+  border-top: 2px solid var(--ifm-color-primary);
+  padding-top: 0.9rem;
+}
+.feature h3 {
+  font-size: 1.1rem;
+  margin: 0 0 0.45rem;
+}
+.feature p {
+  margin: 0 0 0.5rem;
+  color: var(--aurl-ink-2);
+  font-size: 0.98rem;
+  line-height: 1.55;
+}
+.feature a {
+  font-weight: 700;
+}
+
+.code {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.4rem;
+  max-width: 62rem;
+}
+.code > div {
+  margin-bottom: 0.8rem;
+}
+
+.results {
+  display: grid;
+  grid-template-columns: minmax(0, 4fr) minmax(0, 7fr);
+  gap: 2.5rem;
+  align-items: center;
+}
+.results p {
+  color: var(--aurl-ink-2);
+  max-width: 40ch;
+}
+.results a {
+  font-weight: 700;
+}
+.chart {
+  width: 100%;
+  height: auto;
+}
+
+.noticeWrap {
+  max-width: var(--page-max);
+  margin: 3rem auto 0;
+}
+.notice {
+  border: 1px solid var(--aurl-line);
+  border-radius: 12px;
+  padding: 1.2rem 1.5rem;
+  font-size: 0.92rem;
+  color: var(--aurl-ink-2);
+}
+.notice p {
+  max-width: 90ch;
+}
+.notice p:last-child {
+  margin-bottom: 0;
+}
+
+@media (max-width: 996px) {
+  .hero,
+  .results {
+    grid-template-columns: 1fr;
+  }
+  .hero {
+    gap: 2rem;
+    padding-top: 2rem;
+  }
+  .features {
+    grid-template-columns: 1fr 1fr;
+  }
+  .pipeline {
+    grid-template-columns: 1fr;
+    gap: 1.1rem;
+  }
+  .pipeline li {
+    flex-direction: row;
+    align-items: center;
+    gap: 1rem;
+  }
+  .pipeline li + li::before {
+    top: -1.1rem;
+    left: 1.5rem;
+    width: 0;
+    height: 1.1rem;
+    border-top: 0;
+    border-left: 1px solid var(--ifm-color-primary);
+  }
+  .node {
+    min-width: 9.5rem;
+  }
+  .nodeDetail {
+    text-align: left;
+  }
+}
+@media (max-width: 640px) {
+  .pair,
+  .features {
+    grid-template-columns: 1fr;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .primary,
+  .secondary {
+    transition: none;
+  }
+}
+
+/* ---------- effects (all off for people who ask the system for less motion) ---------- */
+
+/* stars drifting slowly behind the hero, like space through the ship's windows */
+.hero {
+  position: relative;
+  isolation: isolate;
+}
+/* a step travelling along the pipeline: Python -> mod -> game, and back */
+.pipeline {
+  position: relative;
+}
+.packet {
+  position: absolute;
+  top: calc(1.3rem - 5px);
+  left: 8%;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--ifm-color-primary);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--ifm-color-primary) 22%, transparent);
+  z-index: 1;
+  animation: travel 4.8s ease-in-out infinite alternate;
+}
+@keyframes travel {
+  from {
+    left: 8%;
+  }
+  to {
+    left: calc(92% - 10px);
+  }
+}
+
+/* feature blocks: the top line thickens and the title takes the colour on hover */
+.feature {
+  position: relative;
+  border-top-color: transparent;
+}
+.feature::before {
+  content: '';
+  position: absolute;
+  top: -2px;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: var(--ifm-color-primary);
+  transition: height 160ms ease;
+}
+.feature:hover::before {
+  height: 5px;
+}
+.feature h3 {
+  transition: color 160ms ease;
+}
+.feature:hover h3 {
+  color: var(--ifm-color-primary);
+}
+
+/* sections fade in when they scroll into view (classes added by useReveal in index.js) */
+.reveal {
+  opacity: 0;
+  transform: translateY(14px);
+  transition: opacity 520ms ease, transform 520ms ease;
+}
+.revealed {
+  opacity: 1;
+  transform: none;
+}
+
+/* a visor-like glint crossing the pill buttons on hover */
+.primary,
+.secondary {
+  position: relative;
+  overflow: hidden;
+}
+.primary::after,
+.secondary::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -60%;
+  width: 40%;
+  background: linear-gradient(100deg, transparent, rgba(255, 255, 255, 0.55), transparent);
+  transform: skewX(-20deg);
+  pointer-events: none;
+}
+.secondary::after {
+  background: linear-gradient(100deg, transparent, color-mix(in srgb, var(--ifm-color-primary) 22%, transparent), transparent);
+}
+.primary:hover::after,
+.secondary:hover::after {
+  left: 130%;
+  transition: left 600ms ease;
+}
+
+@media (max-width: 996px) {
+  .packet {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .packet {
+    animation: none;
+  }
+  .packet {
+    display: none;
+  }
+  .reveal {
+    opacity: 1;
+    transform: none;
+    transition: none;
+  }
+  .primary:hover::after,
+  .secondary:hover::after {
+    transition: none;
+    left: -60%;
+  }
+}
+
+/* links on the landing page: same growing underline as in the docs */
+.main a:not(.primary):not(.secondary) {
+  text-decoration: none;
+  background-image: linear-gradient(currentColor, currentColor);
+  background-repeat: no-repeat;
+  background-position: 0 100%;
+  background-size: 0% 1.5px;
+  transition: background-size 220ms ease;
+}
+.main a:not(.primary):not(.secondary):hover {
+  background-size: 100% 1.5px;
+}
+
+/* the packet travels behind the nodes: it shows on the connectors between them */
+.packet {
+  z-index: 0;
+}
+.node {
+  position: relative;
+  z-index: 1;
+  background: var(--ifm-background-color);
+}
+
+.heroMark {
+  margin-bottom: 1.2rem;
+}
