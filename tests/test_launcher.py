@@ -145,15 +145,16 @@ def test_stop_forgets_the_screen_it_closed(monkeypatch):
 @linux_only
 def test_a_copy_is_closed_with_all_of_its_wine(tmp_path):
     """A copy with its own prefix leaves nothing running there: a wineserver (or Unity's crash handler) left behind makes the next game started in that prefix hang.
-    `kill_game` finds them too. Stand-ins named like Wine's processes are used (copies of `sleep`), marked as copy 97."""
-    sleep = shutil.which("sleep")
-    if sleep is None:
-        pytest.skip("no `sleep` program")
+    `kill_game` finds them too. Stand-ins named like Wine's processes are used (small shell scripts: the process takes the script's name), marked as copy 97.
+    (Not copies of `sleep`: where coreutils is one multi-call program, a renamed copy exits at once.)"""
+    if shutil.which("sh") is None or shutil.which("sleep") is None:
+        pytest.skip("no `sh` or `sleep` program")
     procs = []
     for name in ("wineserver", "UnityCrashHandler64", "notwine"):
         exe = tmp_path / name
-        shutil.copy(sleep, exe)
-        procs.append(subprocess.Popen([str(exe), "60"], env={**os.environ, "AMONGUSRL_INSTANCE": "97"}))
+        exe.write_text("#!/bin/sh\nwhile :; do sleep 1; done\n")
+        exe.chmod(0o755)
+        procs.append(subprocess.Popen([str(exe)], env={**os.environ, "AMONGUSRL_INSTANCE": "97"}))
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         free_port = s.getsockname()[1]
