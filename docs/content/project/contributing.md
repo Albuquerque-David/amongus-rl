@@ -137,3 +137,29 @@ dotnet build mod/AmongUsRL -c Release -p:AmongUsDir="$HOME/.local/share/Steam/st
 - **Keep the mod and `protocol.py` in step**: `PROTOCOL_VERSION`, button, sabotage and vent names, the move vectors, and a description in `protocol.STATE_FIELDS` or `PLAYER_FIELDS` for every new state field. A new query must not let game time pass (stay out of `Ticker.ReleasingOps`); an operation that changes the room or the world must be in it (`tests/test_mod_pause_policy.py`). In the mod, get the HUD with `Acts.Hud()`, never `HudManager.Instance`.
 - **Never commit files from the game or derived from it**: the interop assemblies, the map geometry, recordings or screenshots that show in-game names.
 - **Keep the non-affiliation notice** wherever the project presents itself. See [Responsible use](responsible-use.md).
+
+## Commit messages
+
+Commits follow [Conventional Commits](https://www.conventionalcommits.org/): `<type>(<scope>): <summary>`, with the summary in the imperative, lower case, no final
+period, up to about 72 characters. A body after a blank line explains what changed and why, when that is not obvious.
+
+| Type | For |
+|---|---|
+| `feat` | a new feature (an observation, an action, a reward term, a script option...) |
+| `fix` | a bug fix |
+| `docs` | documentation only |
+| `test` | tests only |
+| `refactor` | a code change that neither fixes a bug nor adds a feature |
+| `perf` | a speed-up |
+| `build` | the build, dependencies, `pyproject.toml`, `uv.lock`, the mod's `.csproj` |
+| `ci` | the CI workflow |
+| `chore` | anything else (repository housekeeping) |
+
+Scopes name the part of the project: `env`, `mod`, `fake-mod`, `launcher`, `rewards`, `bots`, `examples`, `scripts`, `docs`. A change that breaks the API or the
+protocol adds `!` after the type or scope (`feat(env)!: ...`) and a `BREAKING CHANGE:` line in the body.
+
+```text
+fix(launcher): close every Wine process of a copy on stop
+docs(training): add the multi-agent PPO page
+feat(mod)!: shift the local room ports per copy
+```
