@@ -1,7 +1,7 @@
 # Bots
 
 Scripted bots play the players your agent does not control: as opponents, as teammates, as teachers or as baselines. This page covers the built-in bots, the bot API
-for writing your own (`BotAI`, `Percept`, `Act`), the two leagues, the difficulty levels, the registry (`make_bot`, `register_bot`) and how to compare bots
+for writing your own (`BotAI`, `Percept`, `Act`), the two leagues, [`PlayerBot`](#playerbot), the difficulty levels, the registry (`make_bot`, `register_bot`) and how to compare bots
 (`evaluate`, `scripts/run_matches.py`, `scripts/npc_match.py`).
 
 > **Note:** bots are for Local/Practice mode and local or private servers only. Never use them against the official servers. See
@@ -13,10 +13,11 @@ for writing your own (`BotAI`, `Percept`, `Act`), the two leagues, the difficult
 |---|---|---|---|
 | `random` | `RandomBot` | observation | a valid random movement; each valid button with probability 0.3; a click at a random spot half the time an interface is open; rarely a chat phrase; random assisted choices |
 | `rule` | `RuleBot` | observation | walks in one direction and turns now and then; presses `kill`, `report` and `use` whenever they are valid; closes any open interface; as impostor, chases the nearest visible crewmate |
+| `player` | `PlayerBot` | observation | plays the normal game in both roles: does its tasks or pretends to, remembers what it saw, talks, votes on evidence, sabotages for a reason; three [levels](#playerbot) |
 | `task` | `TaskBot` | privileged | walks the map to its tasks and does them (it reads the environment's task list); as impostor, roams, chases whoever it sees and kills. No difficulty levels |
 | `smart` | `SmartBot` | observation | plays both roles from the observation alone, with meetings, chat, suspicion, sabotage and sabotage repairs; five [difficulty levels](#difficulty-levels) |
 
-Common to all but `random`: an impostor bot never reports a body, not even its own kill; the crew has to find it. Crewmate bots report bodies in reach.
+`rule`, `task` and `smart` never report a body as impostors, not even their own kill: the crew has to find it. Crewmate bots report bodies in reach.
 
 `TaskBot` in more detail:
 
@@ -33,7 +34,7 @@ Common to all but `random`: an impostor bot never reports a body, not even its o
 ## Using bots in a match
 
 `make_bot` builds a registered bot; `bind` gives it the map geometry so it can walk to a place (see [Map and navigation](../environment/map-and-navigation.md)).
-Bots built on `BotAI` (`smart` and your own) take `act(obs, info)`, because `info` carries the chat and the players' names; the simple bots take `act(obs)`.
+`PlayerBot` and the bots built on `BotAI` (`smart` and your own) take `act(obs, info)`, because `info` carries the chat and the players' names; the simple bots take `act(obs)`.
 
 ```python
 from amongus_rl import amongus_v1
@@ -47,7 +48,7 @@ geometry = MapGeometry.load("Skeld")
 obs, infos = env.reset(seed=0)                  # bind after the first reset: the map size comes from the mod
 bots = {}
 for i, agent in enumerate(env.possible_agents):
-    bots[agent] = make_bot("smart:hard", env.layout, seed=i, index=i)   # index = the bot's own player number
+    bots[agent] = make_bot("player:normal", env.layout, seed=i, index=i)   # index = the bot's own player number
     bots[agent].bind(geometry=geometry, map_size=env.map_size)
 while env.agents:
     actions = {a: bots[a].act(obs[a], infos.get(a)) for a in env.agents}
@@ -145,10 +146,87 @@ The full meaning of each part is in [Actions](../environment/actions.md).
 | Function | What it does |
 |---|---|
 | `register_bot(name, factory, league="observation", description="")` | registers a bot class (or factory) by name; `league` must be `"observation"` or `"privileged"` |
-| `make_bot(spec, layout, seed=None, index=0, **kw)` | builds a bot from `"name"` or `"name:level"` (for example `"smart:hard"`). A level only applies to bots built on `BotAI` (without one they play `medium`; a simple bot given a level raises `TypeError`). Unknown names raise `KeyError`; `**kw` goes to the bot's constructor |
-| `BOT_REGISTRY` | the registered bots: `random`, `rule`, `task`, `smart`, and yours |
+| `make_bot(spec, layout, seed=None, index=0, **kw)` | builds a bot from `"name"` or `"name:level"` (for example `"player:hard"`). A level only applies to `player` (without one it plays `normal`) and to bots built on `BotAI` (`medium`); a simple bot given a level raises `TypeError`. Unknown names raise `KeyError`; `**kw` goes to the bot's constructor |
+| `BOT_REGISTRY` | the registered bots: `random`, `rule`, `player`, `task`, `smart`, and yours |
 
-Pass `index`: it is the bot's own player number (`player_<index>`), which a `BotAI` needs to read the other players' slots.
+Pass `index`: it is the bot's own player number (`player_<index>`), which `PlayerBot` and `BotAI` need to read the other players' slots.
+
+## PlayerBot
+
+`PlayerBot` plays a normal match in either role. It uses only what the agent observes, plus the map's floor plan, which any player knows; it needs
+`bind(geometry=..., map_size=...)` to walk anywhere.
+
+```python
+bot = make_bot("player:hard", env.layout, seed=0, index=3)
+bot.bind(geometry=geometry, map_size=env.map_size)
+...
+print(bot.status())      # what it is doing now, such as "task", "repair" or "escape"
+print(bot.explain(5))    # its last 5 changes of goal, with the score of every goal at that moment
+```
+
+| Constructor argument | Default | What it does |
+|---|---|---|
+| `skill` | `"normal"` | the level: `"easy"`, `"normal"`, `"hard"`, or your own `Level` (`dataclasses.replace(LEVELS["hard"], reaction=2)`, from `amongus_rl.playerbot`) |
+| `kills`, `sabotages` | `True` | `False` makes a peaceful impostor, which only pretends to do tasks |
+| `engineers` | `False` | tell it when the room has the Engineer role (a room option every player sees): a player using a vent is then a hint, not proof |
+
+### How it decides
+
+Every few steps (the level's reaction time) it gives each of its goals a score and follows the highest; the current goal gets a small bonus, so that it does not
+hesitate between two. A goal acts at every step until another one wins.
+
+| Crewmate goal | Score | When |
+|---|---|---|
+| report | 110 (90 if it is farther away) | it sees a body |
+| flee | 100 | someone it saw kill is near |
+| repair | 85 or less | a sabotage is on. The reactor and the oxygen are repaired by the nearest ones, one per console; lights and communications by whoever is close, unless someone is already on it |
+| button | 70 | it knows who an impostor is and there is no body to report |
+| company | 45 | it is alone with someone suspicious |
+| task | 30 | it has tasks: it does them in the order with the shortest walk |
+| wander | 5 | nothing else to do |
+
+| Impostor goal | Score | When |
+|---|---|---|
+| self-report | 110 | it has a reason: someone is about to find the body, or (`hard`) there is someone to blame for it. At most once per match |
+| escape | 100 | it is near a body, its own or somebody else's: it leaves by a vent (if the level uses them and nobody is looking) or on foot, to a fake task far away |
+| kill | 95 | a crewmate is in reach and the level accepts the witnesses around |
+| hunt | 50 | the kill is almost ready: it goes after whoever is most likely to be alone |
+| fake task | 30 | the rest of the time: it stands at the consoles of its fake task list for as long as each task takes |
+
+Its sabotages always have a reason: `hunt` (lights out before a kill), `lure` (the reactor or the oxygen, whichever is farther from the body, after one), `slow` (keep the
+crew away from its tasks) and `isolate` (shut the doors on a victim).
+
+### What it remembers and how it votes
+
+It remembers whom it saw, where, when and with whom, and turns that into evidence. Each piece counts once, however long it stays in sight.
+
+| Evidence | Weight |
+|---|---|
+| it saw the player kill, or use a vent (3 with `engineers=True`) | 10 |
+| the player was next to the body when it noticed it | 3 |
+| the player says it was in a room it cannot have been in | 3 |
+| someone says it saw the player kill or use a vent | 3 |
+| the player was the last one seen with the victim | 2 |
+| someone finds the player suspicious | 0.5 |
+
+Reporting a body is never evidence. In a meeting a crewmate says only what is true: whom it saw doing what, and where it was. An impostor gives an alibi in a room without a
+body and may blame someone. The lines have a fixed form, so that the bots understand each other; any other message that accuses someone still counts as an opinion.
+
+### Levels
+
+A level never gives the bot more information. One step is 1/6 s of game time.
+
+| | `easy` | `normal` | `hard` |
+|---|---|---|---|
+| looks at its goals again every | 6 steps | 3 steps | step |
+| remembers what it saw for | 20 s | 60 s | the whole match |
+| votes for | whoever the chat accuses most | whoever it has evidence against (from 3 points) | the same, and it checks alibis and clears whoever it had in sight |
+| kills with someone else around | sometimes | only with a vent to leave by | never, unless it can report the body and blame that one person |
+| leaves by a vent | no | yes | yes |
+| sabotages to | hunt | hunt, lure, slow | hunt, lure, slow, isolate |
+| reports its own kill | no | if someone is about to find it | also to blame someone |
+
+Repairs, votes, sabotages and moving between vents use the assisted menu choices, so run it at the `assisted` level (see [Assistance](../environment/assistance.md)).
 
 ## SmartBot
 
@@ -172,7 +250,7 @@ vents.
 
 ## Difficulty levels
 
-Only `SmartBot` and your own `BotAI` bots have levels: `beginner`, `easy`, `medium`, `hard`, `expert` (`amongus_rl.botapi.LEVELS`). One step is 1/6 s of game time.
+These are the levels of `SmartBot` and of your own `BotAI` bots (`PlayerBot` has [its own three](#levels)): `beginner`, `easy`, `medium`, `hard`, `expert` (`amongus_rl.botapi.LEVELS`). One step is 1/6 s of game time.
 
 | Level | `reaction` | `error_rate` | `evidence` | `talk` | `gullible` | `sabotage` | `kill_patience` | `repair_delay` |
 |---|---|---|---|---|---|---|---|---|

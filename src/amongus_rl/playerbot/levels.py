@@ -1,0 +1,40 @@
+"""Difficulty levels of the PlayerBot. A level never gives the bot more information: it only changes how fast it reacts, how long it remembers and how carefully it decides."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+STEPS_PER_SECOND = 6   # one environment step = 1/6 s of game time
+
+
+@dataclass(frozen=True)
+class Level:
+    """The parameters of one level (durations in environment steps)."""
+    name: str
+    reaction: int                 # it looks at its goals again every `reaction` steps
+    memory: int | None            # how long it remembers what it saw (None = the whole match)
+    witnesses: str                # impostor, kills with company around: "sometimes" | "vent" (only with a vent to leave by) | "never"
+    vents: bool                   # impostor: leaves by a vent after a kill
+    sabotages: tuple[str, ...]    # impostor: the reasons it sabotages for ("hunt", "lure", "slow", "isolate"), see `impostor.SabotagePlan`
+    self_report: tuple[str, ...]  # impostor: the reasons for which it may report its own kill ("arrival", "blame"), at most once per match
+    vote: str                     # what it votes on: "accused" (whoever the chat accuses most) | "evidence" (what it saw, and the chat) | "alibis" (also alibis and contradictions)
+    threshold: float              # suspicion from which it votes for someone instead of skipping
+    listen: int                   # how long it reads the chat, once the voting opens, before it votes
+
+
+LEVELS: dict[str, Level] = {
+    "easy": Level("easy", reaction=6, memory=20 * STEPS_PER_SECOND, witnesses="sometimes", vents=False, sabotages=("hunt",), self_report=(), vote="accused", threshold=1.0, listen=12),
+    "normal": Level("normal", reaction=3, memory=60 * STEPS_PER_SECOND, witnesses="vent", vents=True, sabotages=("hunt", "lure", "slow"), self_report=("arrival",), vote="evidence",
+                    threshold=3.0, listen=45),
+    "hard": Level("hard", reaction=1, memory=None, witnesses="never", vents=True, sabotages=("hunt", "lure", "slow", "isolate"), self_report=("arrival", "blame"), vote="alibis",
+                  threshold=3.0, listen=60),
+}
+
+
+def get_level(level: Level | str) -> Level:
+    """The `Level` named `level` (or `level` itself)."""
+    if isinstance(level, Level):
+        return level
+    if level not in LEVELS:
+        raise ValueError(f"unknown level {level!r}; the levels are {list(LEVELS)}")
+    return LEVELS[level]

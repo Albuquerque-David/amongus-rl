@@ -761,7 +761,7 @@ def register_bot(name: str, factory: Callable[..., Bot], league: str = "observat
 
 
 def make_bot(spec: str, layout: Layout, seed: int | None = None, index: int = 0, **kw: Any) -> Bot:
-    """`spec` = `name` or `name:level` (e.g. `smart:hard`). Levels: beginner, easy, medium, hard, expert."""
+    """`spec` = `name` or `name:level` (e.g. `smart:hard`). Levels: easy, normal, hard for `player`; beginner, easy, medium, hard, expert for `smart`."""
     name, _, level = spec.partition(":")
     if name not in BOT_REGISTRY:
         raise KeyError(f"unknown bot {name!r}; registered: {sorted(BOT_REGISTRY)}")
@@ -774,11 +774,18 @@ def make_bot(spec: str, layout: Layout, seed: int | None = None, index: int = 0,
         return entry.factory(layout, seed=seed, **kw)
 
 
+def _player_bot(*args: Any, **kw: Any) -> Bot:
+    from .playerbot import PlayerBot  # imported on use: the package is built on this module
+
+    return PlayerBot(*args, **kw)
+
+
 def _register_builtin() -> None:
     from .bots import RandomBot, RuleBot, TaskBot
 
     register_bot("random", RandomBot, "observation", "random valid actions (lowest level)")
     register_bot("rule", RuleBot, "observation", "simple walker: uses what it can, the impostor chases and kills")
+    register_bot("player", _player_bot, "observation", "plays the normal game in both roles, with memory, meetings and purposeful sabotage; levels easy, normal, hard")
     register_bot("task", TaskBot, "privileged", "crewmate that walks to the tasks and does them (reads the environment's task list); the impostor kills")
     register_bot("smart", SmartBot, "observation", "plays both roles from the observation, with meeting, chat and sabotage; levels beginner..expert")
 
