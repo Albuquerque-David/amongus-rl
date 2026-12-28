@@ -50,6 +50,7 @@ CHECKS = {
     "obs.slot": "a visible player's relative position, life and team equal the state's",
     "obs.leak.hidden": "a player out of view carries no position or life",
     "obs.leak.range": "nobody is visible farther than the viewer's light radius (alive, not in a meeting)",
+    "obs.leak.door": "nobody is visible through a closed door (alive, not in a meeting; only with the `map` observation on)",
     "obs.leak.teammate": "a crewmate is never told who the impostors are",
     "obs.leak.undrawn": "a living player is never shown someone the game does not draw for them",
     "obs.leak.sabotage": "a crewmate is not told the sabotage cooldown, nor of a closed door it does not see (farther than its light radius, or during a meeting)",
@@ -76,6 +77,16 @@ CHECKS = {
     "reward.deferred.early": "a term the player cannot know yet is never paid before the episode's last step (no-leak rule)",
     "reward.deferred.release": "held terms are paid only on the episode's last step, all of them, exactly once",
 }
+
+
+def _through(a: list[float], b: list[float], box: list[float]) -> bool:
+    """The segment a-b crosses the diagonal of `box`: a closed door's light blocker is a line. Written apart from the environment's own test (`localmap`), so that one checks the other."""
+    def side(p, q, r):
+        return (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])
+
+    c, d = box[:2], box[2:]
+    return side(a, b, c) * side(a, b, d) < 0 and side(c, d, a) * side(c, d, b) < 0
+
 
 
 class DebugViolation(AssertionError):
@@ -185,6 +196,7 @@ class Validator:
         is_imp = me["role"] == "impostor"
         others = [p for p in state["players"] if p["id"] != a]
         r_light = env._light_radius(me)
+        doors = [d for d in (state.get("sabotage_info") or {}).get("doors") or [] if d.get("shadow")]
         for row, p in zip(lay.slots(o["obs"]), others):
             vis, rx, ry, alive, team, _spoke = (float(v) for v in row)
             dx, dy = p["pos"][0] - me["pos"][0], p["pos"][1] - me["pos"][1]
@@ -193,6 +205,8 @@ class Validator:
                     self._flag(issues, "obs.slot", f"{a} sees {p['id']}: obs rel ({rx * rs:.3f}, {ry * rs:.3f}) alive {alive} team {team} vs state rel ({dx:.3f}, {dy:.3f}) alive {p['alive']} role {p['role']}")
                 if me["alive"] and state["phase"] != "meeting" and math.hypot(dx, dy) > r_light + 0.05:
                     self._flag(issues, "obs.leak.range", f"{a} sees {p['id']} at {math.hypot(dx, dy):.2f} but its light radius is {r_light:.2f}")
+                if me["alive"] and state["phase"] != "meeting" and env._localmap is not None and any(_through(me["pos"], p["pos"], d["shadow"]) for d in doors):
+                    self._flag(issues, "obs.leak.door", f"{a} sees {p['id']} through a closed door")
                 if me["alive"] and state["phase"] != "meeting" and (not p["alive"] or p.get("in_vent") or p.get("invisible")):
                     why = "a ghost" if not p["alive"] else "inside a vent" if p.get("in_vent") else "invisible"
                     self._flag(issues, "obs.leak.undrawn", f"{a} is alive and is shown {p['id']}, which the game does not draw for it ({why})")

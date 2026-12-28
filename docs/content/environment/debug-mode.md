@@ -72,6 +72,7 @@ Each problem has a code. The full list is `amongus_rl.debug.CHECKS`:
 | `obs.slot` | a visible player's relative position, life and team equal the state's |
 | `obs.leak.hidden` | a player out of view carries no position and no life |
 | `obs.leak.range` | nobody is visible farther than the viewer's light radius (checked while the viewer is alive and not in a meeting) |
+| `obs.leak.door` | nobody is visible through a closed door (same conditions; needs the `map` observation) |
 | `obs.leak.teammate` | a crewmate is never told who the impostors are |
 | `obs.leak.sabotage` | a crewmate is not told the sabotage cooldown, nor of a closed door it does not see |
 | `obs.leak.comms` | with communications sabotaged, a crewmate's task list shows only the repair |

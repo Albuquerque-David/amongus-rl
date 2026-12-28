@@ -796,8 +796,13 @@ class AmongUsParallelEnv(ParallelEnv):
             return True
         return bool(p["alive"]) and not p.get("in_vent") and not p.get("invisible")
 
-    def _in_view(self, me: dict[str, Any], pos: list[float]) -> bool:
-        """`pos` is in `me`'s field of view: the game's light radius and the shadow (walls); a ghost has unlimited vision and in a meeting everyone is at the table."""
+    def _door_shadows(self, but: Any = None) -> list[tuple[float, float, float, float]]:
+        """The boxes with which the closed doors block the light (`sabotage_info.doors[].shadow`), without the door `but`."""
+        doors = ((self._state or {}).get("sabotage_info") or {}).get("doors") or []
+        return [tuple(d["shadow"]) for d in doors if d is not but and d.get("shadow")]
+
+    def _in_view(self, me: dict[str, Any], pos: list[float], door: Any = None) -> bool:
+        """`pos` is in `me`'s field of view: the game's light radius and the shadow (walls and closed doors; `door` = the door being looked at, which does not hide itself); a ghost has unlimited vision and in a meeting everyone is at the table."""
         if not me["alive"] or (self._state or {}).get("phase") == "meeting":  # ghost: unlimited vision; in a meeting everyone is at the table
             return True
         r = self._light_radius(me)
@@ -805,7 +810,7 @@ class AmongUsParallelEnv(ParallelEnv):
         if d > r:
             return False
         if self._localmap is not None and me["alive"]:
-            return self._localmap.sees((me["pos"][0], me["pos"][1]), (pos[0], pos[1]), r)
+            return self._localmap.sees((me["pos"][0], me["pos"][1]), (pos[0], pos[1]), r, self._door_shadows(door))
         return True
 
     def _light_radius(self, me: dict[str, Any]) -> float:
@@ -894,7 +899,7 @@ class AmongUsParallelEnv(ParallelEnv):
             return {int(k) for k in info.get("doors_closed", [])}
         if (self._state or {}).get("phase") == "meeting":
             return set()
-        return {int(d["slot"]) for d in info.get("doors", []) if self._in_view(me, d["pos"])}
+        return {int(d["slot"]) for d in info.get("doors", []) if self._in_view(me, d["pos"], door=d)}
 
     def _sabotage(self, s: dict[str, Any], me: dict[str, Any]) -> np.ndarray:
         """The sabotage as player `me` knows it: which one is active and its countdown (the alert everyone gets), the system's cooldown (impostors only: only they have the sabotage button) and the
@@ -962,7 +967,7 @@ class AmongUsParallelEnv(ParallelEnv):
         others = [(p["pos"][0], p["pos"][1]) for p in self._state["players"] if p["id"] != agent and p["alive"] and self._sees_player(me, p)]
         bodies = [(b[0], b[1]) for b in self._state.get("body_positions", []) if self._in_view(me, b)]
         tasks = self._pending_spots(agent)
-        return self._localmap.render(pos, others, bodies, tasks, ghost=not me["alive"], radius=self._light_radius(me), vents=self._vents_for(me))
+        return self._localmap.render(pos, others, bodies, tasks, ghost=not me["alive"], radius=self._light_radius(me), vents=self._vents_for(me), doors=self._door_shadows())
 
     def _vents_for(self, me: dict[str, Any]) -> list[tuple[float, float]] | None:
         """The vents to draw for `me`: all of them for whoever uses vents (impostors, the Engineer) or sees the whole ship (a ghost); for a crewmate only the ones in its field of view,

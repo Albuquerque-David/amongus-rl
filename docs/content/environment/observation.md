@@ -50,6 +50,8 @@ Whether you see another player or a body (the `visible` flag of `obs`, and the `
   - What blocks light is the game's `Shadow` layer, taken from the [map geometry](map-and-navigation.md#map-geometry). On the Skeld this test agrees with the
     game's own line-of-sight test on about 98.8% of the pairs and never sees through what the game blocks.
   - With `map` on, `vision_radius` (default 8) also caps the radius: raise it if your room's vision options give a larger light radius.
+  - A closed door blocks light too, with the collider the game turns on for it: nobody and nothing behind it is seen, and the `visible` layer of `map` stops there. The door
+    itself is seen.
   - With `map_view=False` there is no geometry: only the radius counts, and walls do not hide anyone.
 - **In a meeting:** everyone is at the table, so every player is visible.
 - **Ghost:** unlimited vision: every player and every body, at any distance and through walls.

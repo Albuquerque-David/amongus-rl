@@ -89,3 +89,30 @@ def test_walkable_cache_returns_the_same_values():
         got = lm._walkable(js, is_)
         assert np.array_equal(got, want) and np.array_equal(lm._walkable(js, is_), want)
     assert (10, 10) in lm._walk_cache
+
+
+DOOR = (12.0, 5.0, 12.0, 15.0)   # a closed door's light blocker is a line, as in the game (its box has no thickness)
+
+
+def test_a_closed_door_blocks_the_line_of_sight_and_nothing_else():
+    geo = MapGeometry.open_field(20.0, res=0.1)
+    lm = LocalMap(geo, (32, 0.5), 8.0)
+    a = (10.0, 10.0)
+    assert lm.sees(a, (14.0, 10.0)) and not lm.sees(a, (14.0, 10.0), doors=[DOOR])
+    assert not lm.sees((14.0, 10.0), a, doors=[DOOR])
+    assert lm.sees(a, (11.9, 10.0), doors=[DOOR]) and lm.sees(a, (6.0, 10.0), doors=[DOOR])   # before the door, and on the other side of the viewer
+    assert lm.sees((10.0, 3.0), (14.0, 3.0), doors=[DOOR])                                    # past the end of the door
+
+
+def test_the_visible_layer_stops_at_a_closed_door():
+    geo = MapGeometry.open_field(20.0, res=0.1)
+    lm = LocalMap(geo, (32, 0.5), 7.5)
+    pos = (10.0, 10.0)
+    free, shut = lm.render(pos)[1], lm.render(pos, doors=[DOOR])[1]
+    js, is_, xw, ys = lm._origin(pos)
+    x = xw + (np.arange(32) + 0.5) * 0.5
+    y = (ys + (np.arange(32) + 0.5) * 0.5)[::-1]
+    beside = np.abs(y - 10.0) < 1.0
+    assert free[np.ix_(beside, (x > 12.6) & (x < 16.0))].all() and not shut[np.ix_(beside, x > 12.6)].any()
+    assert np.array_equal(free[:, x < 11.5], shut[:, x < 11.5])
+    assert np.array_equal(lm.render(pos, ghost=True)[1], lm.render(pos, ghost=True, doors=[DOOR])[1])   # a ghost sees through everything

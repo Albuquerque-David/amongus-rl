@@ -110,6 +110,26 @@ def test_leaking_the_position_of_a_player_out_of_view_is_caught():
     env.close()
 
 
+def test_showing_someone_through_a_closed_door_is_caught():
+    from amongus_rl.debug import Validator
+
+    env = amongus_v1.parallel_env(num_players=5, max_cycles=40, vision_radius=8.0)
+    env.reset(seed=0)
+    me, other = env._state["players"][:2]
+    me["pos"], other["pos"] = [5.0, 5.0], [8.0, 5.0]
+    before = {me["id"]: env._observe(me["id"])}                 # seen with the door still open
+    env._state["sabotage_info"].update(doors_closed=[0], doors=[{"slot": 0, "pos": [6.5, 5.0], "shadow": [6.5, 3.0, 6.5, 7.0]}])
+
+    def found(obs):
+        v = Validator(env)
+        v.start_episode()
+        return {i.split(":")[0] for i in v.check_observations(env._state, obs).get(me["id"], [])}
+
+    assert any("obs.leak.door" in i for i in found(before))
+    assert not any("obs.leak.door" in i for i in found({me["id"]: env._observe(me["id"])}))
+    env.close()
+
+
 def test_telling_a_crewmate_who_the_impostors_are_is_caught():
     env = amongus_v1.parallel_env(num_players=5, max_cycles=40, debug=True)
     n_self = env.layout.self_size

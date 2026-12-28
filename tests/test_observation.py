@@ -532,6 +532,29 @@ def test_sabotage_observation_kind_countdown_cooldown_and_doors():
     env.close()
 
 
+def test_a_closed_door_hides_what_is_behind_it():
+    from amongus_rl.layout import SABOTAGE_FIELDS
+    env = make(num_players=4, vision_radius=8.0, map_view=(32, 0.5))
+    env.reset(seed=0)
+    me, other = env._state["players"][0], env._state["players"][1]
+    me["role"], me["pos"], other["pos"] = "crew", [5.0, 5.0], [8.0, 5.0]
+    door = {"slot": 2, "pos": [6.5, 5.0], "shadow": [6.5, 3.0, 6.5, 7.0]}
+
+    def sees():
+        return bool(env.layout.slots(env._observe(me["id"])["obs"])[0][0])
+
+    env._state["sabotage_info"].update(doors=[], doors_closed=[])
+    assert sees()
+    env._state["sabotage_info"].update(doors=[door], doors_closed=[2])
+    assert not sees()
+    assert env._observe(me["id"])["sabotage"][SABOTAGE_FIELDS.index("door_2")] == 1.0   # the door does not hide itself
+    env._state["phase"] = "meeting"
+    assert sees()
+    env._state["phase"], me["alive"] = "playing", False
+    assert sees()                                                                       # a ghost
+    env.close()
+
+
 def test_a_crewmate_knows_only_the_closed_doors_it_sees_and_never_the_sabotage_cooldown():
     from amongus_rl.layout import SABOTAGE_FIELDS
     idx = {k: i for i, k in enumerate(SABOTAGE_FIELDS)}

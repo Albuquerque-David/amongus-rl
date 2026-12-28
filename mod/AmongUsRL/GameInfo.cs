@@ -126,6 +126,15 @@ internal static class SabotageInfo
         return kind;
     }
 
+    /// <summary>The closed door's light blocker (`PlainDoor.shadowCollider`) as [min x, min y, max x, max y]; null when the door has none or it is off.</summary>
+    private static float[]? ShadowBox(OpenableDoor door)
+    {
+        var c = Try(() => door.TryCast<PlainDoor>()?.shadowCollider);
+        if (c == null || !Try(() => c.enabled)) return null;
+        var b = c.bounds;
+        return new[] { b.min.x, b.min.y, b.max.x, b.max.y };
+    }
+
     internal static object? Info()
     {
         var ship = ShipStatus.Instance;
@@ -143,7 +152,8 @@ internal static class SabotageInfo
                 if (slot < 0) continue;
                 if (!doors.Contains(slot)) doors.Add(slot);
                 var at = d.transform.position;
-                closed.Add(new { slot, pos = new[] { at.x, at.y } }); // where each closed door is: the environment tells a crewmate only about the ones it sees
+                // Where each closed door is (the environment tells a crewmate only about the ones it sees) and the box of the collider the game turns on to block the light.
+                closed.Add(new { slot, pos = new[] { at.x, at.y }, shadow = ShadowBox(d) });
             }
         }
         catch { }
