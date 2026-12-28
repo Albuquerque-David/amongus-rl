@@ -561,6 +561,8 @@ class Navigator:
         self.wiggle_steps = 10     # "wiggle" steps (another direction) after getting stuck: whoever hits a wall corner tries a neighbouring direction, like a human
         self._wiggle = 0
         self._wiggles = 0
+        self._moves: list[int] = []   # the last steps to the goal, worked out one by one (see `_final_moves`)
+        self._closest: tuple[float, float] | None = None   # where those steps end, when no step lands exactly where the walk may stop
         self._rng = np.random.default_rng(0)
 
     def set_goal(self, goal: tuple[float, float], radius: float = 0.0, need_los: bool = False, y_below: float | None = None) -> bool:
@@ -568,6 +570,7 @@ class Navigator:
         self.goal, self.radius, self.need_los, self.y_below, self.path, self._hist, self.replans = goal, radius, need_los, y_below, None, [], 0
         self.failed, self._fail_steps = False, 0
         self._wiggle = self._wiggles = 0
+        self._moves, self._closest = [], None
         return True
 
     def _plan(self, pos: tuple[float, float]) -> bool:
@@ -580,8 +583,7 @@ class Navigator:
         """(movement 0..8, arrived?). Movement 0 when arrived or when there is no path."""
         if self.goal is None:
             return 0, True
-        if math.hypot(self.goal[0] - pos[0], self.goal[1] - pos[1]) <= max(self.radius, 0.0) + (self.arrive if self.radius == 0 else 0.0) \
-                and (not self.need_los or self.geo.visible(pos, self.goal)) and (self.y_below is None or pos[1] < self.y_below):
+        if self._arrived(pos):
             return 0, True
         self._hist = (self._hist + [pos])[-self.stuck_steps:]
         stuck = len(self._hist) == self.stuck_steps and math.dist(self._hist[0], self._hist[-1]) < 0.06
@@ -590,6 +592,19 @@ class Navigator:
             if self._fail_steps < self.retry_after:
                 return 0, False
             self.failed, self._fail_steps = False, 0
+        if self._moves:
+            return self._moves.pop(0), False
+        h = self._hist
+        if len(h) >= 4 and math.dist(h[-1], h[-3]) < 0.03 and math.dist(h[-2], h[-4]) < 0.03 and math.dist(h[-1], h[-2]) > 0.05:   # back and forth over the same two points
+            self._moves = self._final_moves(pos, math.dist(h[-1], h[-2]))
+            self._hist = []
+            if self._moves:
+                return self._moves.pop(0), False
+            if self._arrived(pos):                    # no closer place than this one
+                return 0, True
+            self._moves = self._detour(pos, math.dist(h[-1], h[-2]))
+            if self._moves:
+                return self._moves.pop(0), False
         if self.path is None or stuck or self._off_path(pos):
             if self.path is not None:
                 self.replans += 1
@@ -608,6 +623,58 @@ class Navigator:
             self._wiggle -= 1
             return self._other_move(dx, dy), False
         return self._safe_move(pos, dx, dy), False
+
+    def _arrived(self, pos: tuple[float, float]) -> bool:
+        """`pos` is a place where the walk may stop."""
+        near = math.dist(self.goal, pos) <= max(self.radius, 0.0) + (self.arrive if self.radius == 0 else 0.0) or self._closest is not None and math.dist(self._closest, pos) < 0.1
+        return near and self._allowed(pos)
+
+    def _allowed(self, pos: tuple[float, float]) -> bool:
+        """The goal can be used from `pos`, its distance aside."""
+        return (not self.need_los or self.geo.visible(pos, self.goal)) and (self.y_below is None or pos[1] < self.y_below)
+
+    def _final_moves(self, pos: tuple[float, float], stride: float, depth: int = 5) -> list[int]:
+        """The shortest sequence of up to `depth` moves of length `stride` that ends where the walk may stop. A step can be longer than what is left to walk: heading straight for the goal then overshoots it
+        back and forth for ever, while the right pair of directions lands on it. If the goal is this near and no sequence lands on it, the one that ends the closest, which then counts as arriving;
+        empty if the goal is farther away than that (it is going back and forth for another reason, such as a corner)."""
+        self._closest = None
+        near = max(self.radius, 0.0) + stride
+        here = math.dist(self.goal, pos)
+        best: tuple[float, list[int], tuple[float, float]] | None = (here, [], pos) if here <= near and self._allowed(pos) else None
+        moves = [(d + 1, math.sin(d * math.pi / 4) * stride, math.cos(d * math.pi / 4) * stride) for d in range(8)]
+        frontier, seen = [(pos, [])], {(round(20 * pos[0]), round(20 * pos[1]))}
+        for _ in range(depth):
+            following = []
+            for (x, y), done in frontier:
+                for m, dx, dy in moves:
+                    q = (x + dx, y + dy)
+                    key = (round(20 * q[0]), round(20 * q[1]))   # 0.05 units
+                    if key in seen or not (self.geo.is_walkable(x + dx / 2, y + dy / 2) and self.geo.is_walkable(*q)):
+                        continue
+                    seen.add(key)
+                    if self._arrived(q):
+                        return [*done, m]
+                    d = math.dist(self.goal, q)
+                    if d <= near and (best is None or d < best[0]) and self._allowed(q):
+                        best = (d, [*done, m], q)
+                    following.append((q, [*done, m]))
+            frontier = following
+        if best is None:
+            return []
+        self._closest = best[2]
+        return best[1]
+
+    def _detour(self, pos: tuple[float, float], stride: float, steps: int = 4) -> list[int]:
+        """A few random steps over free floor, to approach from somewhere else."""
+        out: list[int] = []
+        for _ in range(steps):
+            free = [d for d in range(8) if self.geo.is_walkable(pos[0] + math.sin(d * math.pi / 4) * stride, pos[1] + math.cos(d * math.pi / 4) * stride)]
+            if not free:
+                break
+            d = free[int(self._rng.integers(len(free)))]
+            pos = (pos[0] + math.sin(d * math.pi / 4) * stride, pos[1] + math.cos(d * math.pi / 4) * stride)
+            out.append(d + 1)
+        return out
 
     def _safe_move(self, pos: tuple[float, float], dx: float, dy: float, probe: float = 0.3) -> int:
         """The one of the 8 directions closest to the heading whose next step lands in walkable area. There are only 8 directions: the one closest to the heading can push the player against a wall corner

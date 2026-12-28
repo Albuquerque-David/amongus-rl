@@ -203,7 +203,10 @@ def test_task_bot_walks_to_the_console_uses_it_waits_and_then_roams():
         if mv:
             ang = (mv - 1) * math.pi / 4
             nxt = (pos[0] + 0.4 * math.sin(ang), pos[1] + 0.4 * math.cos(ang))
-            assert geo.is_walkable(*nxt), f"the bot sent the player into the wall: {pos} -> {nxt}"
+            probe = (pos[0] + 0.3 * math.sin(ang), pos[1] + 0.3 * math.cos(ang))   # how far ahead the navigator looks (`_safe_move`)
+            assert geo.is_walkable(*probe), f"the bot sent the player into the wall: {pos} -> {probe}"
+            if not geo.is_walkable(*nxt):
+                continue                                    # a corner: the game stops the player against it
             pos = nxt
     assert uses == 1, f"pressed use {uses} times (expected 1)"
     assert math.dist(used_at, console) <= 1.0
@@ -481,3 +484,30 @@ def test_distance_field_planner_finds_no_path_to_an_unreachable_goal():
     geo.use_fields = True
     assert geo.find_path((20.0, 7.0), (11.5, 8.5), 0.85) is None
     assert geo.find_path((2.0, 8.0), (11.0, 0.2), radius=0.0) is None
+
+
+def walk_to(geo, start, goal, radius, stride, steps=300):
+    """Follows the Navigator with steps of a fixed length, as in the game; the number of steps it took, or None if it never got there."""
+    from amongus_rl.protocol import MOVE_VECTORS
+
+    nav = Navigator(geo)
+    nav.set_goal(goal, radius)
+    pos = start
+    for k in range(steps):
+        move, there = nav.step(pos)
+        if there:
+            return k
+        for _ in range(5):                      # the game's physics: it slides along what it touches
+            vx, vy = MOVE_VECTORS[move]
+            dx, dy = (v * stride / 5 / (math.hypot(vx, vy) or 1.0) for v in (vx, vy))
+            pos = next((q for q in ((pos[0] + dx, pos[1] + dy), (pos[0] + dx, pos[1]), (pos[0], pos[1] + dy)) if geo.is_walkable(*q)), pos)
+    return None
+
+
+def test_navigator_does_not_go_back_and_forth_next_to_its_goal():
+    """The place to stop is a strip narrower than one step (between the wall and the console's reach): walking straight at it overshoots for ever."""
+    geo = make_geo(res=0.1)
+    console = (7.0, 9.7)                       # in the north wall of the left room; the floor ends at y = 9
+    starts = [(x / 7 + 1.5, y / 5 + 5.6) for x in range(0, 55, 5) for y in range(12)]
+    late = [s for s in starts if walk_to(geo, s, console, 0.85, 0.4167) is None]
+    assert not late, f"never arrived from {len(late)} of {len(starts)} places: {late[:5]}"
