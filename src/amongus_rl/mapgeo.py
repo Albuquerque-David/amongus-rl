@@ -14,6 +14,7 @@ import heapq
 import json
 import math
 import os
+from array import array
 from collections import deque
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -24,6 +25,7 @@ from .layout import move_towards
 
 MAPS_ENV = "AMONGUS_RL_MAPS"
 DEFAULT_DIR = "measurements/maps"
+MAX_FIELDS = 300   # distance fields kept in memory, under 1 MB each on the Skeld
 _SQRT2 = math.sqrt(2.0)
 _NEIGHBORS = ((1, 0, 1.0), (-1, 0, 1.0), (0, 1, 1.0), (0, -1, 1.0), (1, 1, _SQRT2), (1, -1, _SQRT2), (-1, 1, _SQRT2), (-1, -1, _SQRT2))
 
@@ -90,6 +92,7 @@ class MapGeometry:
     _smooth_cache: dict = field(default_factory=dict, repr=False)
     _visited: object = field(default=None, repr=False)
     _fields: dict = field(default_factory=dict, repr=False)                         # distance fields: (margin, goal, radius, need_los, y_below) -> (costs, padded walkable grid, row stride); see `_field_path`
+    _flat: dict[int, list] = field(default_factory=dict, repr=False)                # the padded walkable grid of each margin, shared by its fields
     use_fields: bool = True                                                         # plan with distance fields (one Dijkstra per destination, reused by every start); False = A* per (start, goal)
     _fail_regions: dict = field(default_factory=dict, repr=False)                   # goal options -> cells from which that goal is unreachable (what a failed search explored)
 
@@ -430,12 +433,13 @@ class MapGeometry:
         self._visited = best.keys()   # the open list ran dry: `best` is the whole region reachable from the start
         return None
 
-    def _field(self, g: np.ndarray, margin: int, goal: tuple[float, float], radius: float, need_los: bool, y_below: float | None) -> tuple[list, list, int]:
+    def _field(self, g: np.ndarray, margin: int, goal: tuple[float, float], radius: float, need_los: bool, y_below: float | None) -> tuple[array, list, int]:
         """The cost, in cells, of the cheapest walk from EVERY cell of the grid to a cell where the walk may stop for this goal (within `radius` of it, below `y_below`, with a clear line of sight if
-        `need_los`): one multi-source Dijkstra, shared by all the starts. Padded by one cell of non-walkable border (no bounds checks); returns (costs as a flat list, the padded walkable grid as a flat list, row stride)."""
+        `need_los`): one multi-source Dijkstra, shared by all the starts. Padded by one cell of non-walkable border (no bounds checks); returns (costs as a flat array, the padded walkable grid as a flat list, row stride)."""
         key = (margin, goal, radius, need_los, y_below)
-        hit = self._fields.get(key)
+        hit = self._fields.pop(key, None)
         if hit is not None:
+            self._fields[key] = hit   # the most recently used one goes last
             return hit
         ny, nx = g.shape
         stride = nx + 2
@@ -453,7 +457,7 @@ class MapGeometry:
             sources.append((int(js[k]) + 1) * stride + int(is_[k]) + 1)
         pad = np.zeros((ny + 2, stride), dtype=bool)
         pad[1:-1, 1:-1] = g
-        walk = pad.ravel().tolist()
+        walk = self._flat.setdefault(margin, pad.ravel().tolist())   # the same for every goal: kept once
         inf = float("inf")
         dist = [inf] * len(walk)
         heap = [(0.0, k) for k in sources]
@@ -477,9 +481,9 @@ class MapGeometry:
                 if nc < dist[n]:
                     dist[n] = nc
                     push(heap, (nc, n))
-        if len(self._fields) > 600:   # about 0.8 MB each as a Python list: keep the memory bounded
-            self._fields.clear()
-        self._fields[key] = (dist, walk, stride)
+        while len(self._fields) >= MAX_FIELDS:
+            del self._fields[next(iter(self._fields))]   # the one unused for longest
+        self._fields[key] = (array("d", dist), walk, stride)   # an array: a list of floats takes several times the memory
         return self._fields[key]
 
     def _field_path(self, g: np.ndarray, margin: int, s: tuple[int, int], goal: tuple[float, float], radius: float, need_los: bool, y_below: float | None) -> list[tuple[float, float]] | None:
