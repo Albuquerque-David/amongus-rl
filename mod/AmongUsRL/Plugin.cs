@@ -823,13 +823,16 @@ internal static class Ticker
                 return JsonSerializer.Serialize(new { type = "complete_tasks", completed = doneN });
             }
             case "role_dump": { var rp = FindPlayer(msg.TryGetProperty("player", out var rw) ? rw.GetString() ?? "local" : "local"); return JsonSerializer.Serialize(rp == null ? new { error = "player not found" } : DummyActs.Dump(rp)); } // diagnostics
-            case "set_option": // LAB SHORTCUT (tests only): turns a boolean room option on/off (e.g. AnonymousVotes) to test both modes
+            case "set_option": // LAB SHORTCUT (tests only): changes a room option of this match (on/off, e.g. AnonymousVotes, or a number, e.g. KillCooldown) to test other rooms
             {
                 var opts = GameOptionsManager.Instance?.currentNormalGameOptions;
                 var oname = msg.GetProperty("name").GetString() ?? "";
-                var val = msg.GetProperty("value").GetBoolean();
-                if (opts == null || !Enum.TryParse<AmongUs.GameOptions.BoolOptionNames>(oname, out var bn)) return JsonSerializer.Serialize(new { type = "set_option", error = $"unknown option or no options: {oname}" });
-                opts.SetBool(bn, val);
+                var val = msg.GetProperty("value");
+                bool number = val.ValueKind == JsonValueKind.Number;
+                if (opts != null && !number && Enum.TryParse<AmongUs.GameOptions.BoolOptionNames>(oname, out var bn)) opts.SetBool(bn, val.GetBoolean());
+                else if (opts != null && number && Enum.TryParse<AmongUs.GameOptions.FloatOptionNames>(oname, out var fo)) opts.SetFloat(fo, val.GetSingle());
+                else if (opts != null && number && Enum.TryParse<AmongUs.GameOptions.Int32OptionNames>(oname, out var io)) opts.SetInt(io, val.GetInt32());
+                else return JsonSerializer.Serialize(new { type = "set_option", error = $"unknown option or no options: {oname}" });
                 try { GameManager.Instance.LogicOptions.SetGameOptions(GameOptionsManager.Instance.CurrentGameOptions); } catch (Exception e) { log.LogWarning($"[lab] set_option: LogicOptions.SetGameOptions failed: {e.Message}"); }
                 return JsonSerializer.Serialize(new { type = "set_option", name = oname, value = val, game_reads = MeetingInfo.Anonymous() });
             }
