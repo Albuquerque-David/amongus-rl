@@ -255,24 +255,42 @@ class DoTasks(Goal):
 
 
 class Wander(Goal):
-    """Nothing to do: walk from room to room, as someone who keeps an eye on the ship."""
+    """Its tasks are done: it stays where the others are, because alone it is easy prey. Until it sees someone (or always, at the lowest level) it walks from room to room."""
 
     name = "wander"
+    LOOK_AGAIN = 5 * SECOND
 
     def __init__(self, bot):
         super().__init__(bot)
         self.goal: Console | None = None
+        self.looked = -INF
 
     def leave(self):
-        self.goal = None
+        self.goal, self.looked = None, -INF
 
     def score(self, p):
         return 5.0
 
+    def _company(self, p: Percept) -> Console | None:
+        """The console next to where most of the people it has no reason to suspect were seen a moment ago."""
+        seen = [s.pos for k in self.memory.sightings if k not in self.memory.dead and (s := self.memory.last_seen(k)) is not None and p.step - s.end <= 30 * SECOND and self.memory.suspicion(k) < 2.0]
+        if not seen:
+            return None
+        spot = max(seen, key=lambda q: (sum(math.dist(q, r) <= 4.0 for r in seen), -math.dist(q, p.pos)))
+        return min(self._places(p), key=lambda c: math.dist(c.pos, spot), default=None)
+
+    def _places(self, p: Percept) -> list[Console]:
+        return [c for c in self.plan.consoles if c.room != "Hallway" and self.bot.distance(p, c.pos) < INF]
+
     def act(self, p, a):
-        if self.goal is None or self.bot.walker.to_console(p, self.goal, a) != "going":
-            places = [c for c in self.plan.consoles if c.room != "Hallway" and self.bot.distance(p, c.pos) < INF]
-            self.goal = places[int(self.bot.rng.integers(len(places)))] if places else None
+        if p.alive and self.bot.level.company and p.step - self.looked >= self.LOOK_AGAIN:
+            self.looked = p.step
+            self.goal = self._company(p) or self.goal
+        state = self.bot.walker.to_console(p, self.goal, a) if self.goal is not None else "lost"
+        if state == "going" or (state == "there" and p.alive and self.bot.level.company and any(o.visible and o.alive for o in p.others)):
+            return
+        places = self._places(p)
+        self.goal = places[int(self.bot.rng.integers(len(places)))] if places else None
 
 
 def crew_goals(bot) -> list[Goal]:

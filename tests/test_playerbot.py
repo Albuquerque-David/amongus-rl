@@ -482,7 +482,10 @@ def test_it_sabotages_for_a_reason_and_not_always_the_lights():
     s = alone("hard", spots={1: (17, 5), 2: (23, 5)})
     s.offers["sabotages"] = everything
     s.step(4)
-    assert s.sabotages[:1] == ["door_0"] and s.bot.sabotage_log[0][2] == "isolate"    # shuts itself in with the victim
+    assert s.sabotages == ["door_0"] and s.bot.sabotage_log[0][2] == "isolate"        # shuts itself in with the victim, and asks for it once
+    s.state["sabotage_info"] = {"active": False, "doors_closed": [0]}
+    s.step(20)
+    assert s.sabotages == ["door_0"]                                                  # nothing else while the doors are shut: the game would ignore it
     kinds = set()
     for seed in range(12):
         s = Scene("normal", me=1, spots={1: (17, 5), 0: CAF, 2: CAF, 3: CAF, 4: CAF}, seed=seed)
@@ -676,3 +679,37 @@ def test_it_explains_its_decisions():
     s = Scene(spots={0: STO, 1: CAF}, tasks=[("SwipeCard", "Cafeteria", 2, 2)])
     s.step(5)
     assert "task" in s.bot.explain() and s.bot.status() == "task"
+
+
+def test_with_its_tasks_done_it_stays_with_the_others_except_at_the_lowest_level():
+    near = {}
+    for level in ("easy", "normal", "hard"):
+        s = Scene(level, spots={0: (17, 5), 1: (15, 5), 2: (16, 6), 3: ELE, 4: ELE}, tasks=[])
+        together = 0
+        for _ in range(300):
+            s.step()
+            together += min(math.dist(s.pos(), s.pos(k)) for k in (1, 2)) <= 5.0
+        near[level] = together / 300
+    assert near["normal"] > 0.95 and near["hard"] > 0.95 and near["easy"] < 0.7, near
+
+
+def test_being_seen_in_a_crowd_with_the_victim_is_no_evidence():
+    """At the start of a match everybody is together: only one or two companions mean something."""
+    for spots, suspects in (({1: (19, 5), 2: (20, 5), 3: ELE, 4: ELE}, {1}), ({1: (19, 5), 2: (20, 5), 3: (20, 6), 4: (19, 6)}, set())):
+        s = Scene("normal", spots={0: (17, 5)} | spots)
+        s.step(3)
+        s.players[0]["pos"] = [5, 5]
+        s.step(3)
+        s.kill(2, killer=1)
+        s.meeting()
+        s.step()
+        assert s.bot.meeting.new_dead == [2]
+        assert {f.suspect for f in s.bot.memory.facts.values() if f.kind == "last_with"} == suspects
+
+
+def test_only_the_lowest_level_hunts_the_nearest_player_and_not_the_one_who_is_alone():
+    for level, prey in (("easy", 2), ("hard", 4)):
+        s = Scene(level, me=1, spots={1: (17, 5), 2: (22, 5), 3: (23, 5), 0: (22, 6), 4: (9, 5)}, radius=12.0)
+        s.players[1]["cooldowns"]["kill"] = 4.0
+        s.step(12)
+        assert s.bot.current == "hunt" and s.bot.goal.prey in ((2, 3, 0) if prey == 2 else (4,)), (level, s.bot.goal.prey)

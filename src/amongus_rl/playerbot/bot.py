@@ -141,7 +141,7 @@ class PlayerBot(Bot):
             chosen = self.sabotage_plan.choose(p)
             if chosen is not None:
                 a.sabotage(chosen[0])
-                self.sabotage_plan.last = chosen[0]
+                self.sabotage_plan.last, self.sabotage_plan.ordered = chosen[0], p.step
                 self.sabotage_log.append((p.step, *chosen))
         if self.goal is not None:
             self.goal.act(p, a)

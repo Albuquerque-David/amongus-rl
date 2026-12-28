@@ -183,14 +183,14 @@ hesitate between two. A goal acts at every step until another one wins.
 | button | 70 | it knows who an impostor is and there is no body to report |
 | company | 45 | it is alone with someone suspicious |
 | task | 30 | it has tasks: it does them in the order with the shortest walk |
-| wander | 5 | nothing else to do |
+| wander | 5 | its tasks are done: it stays where the others are, because alone it is easy prey |
 
 | Impostor goal | Score | When |
 |---|---|---|
 | self-report | 110 | it has a reason: someone is about to find the body, or (`hard`) there is someone to blame for it. At most once per match |
 | escape | 100 | it is near a body, its own or somebody else's: it leaves by a vent (if the level uses them and nobody is looking) or on foot, to a fake task far away |
 | kill | 95 | a crewmate is in reach and the level accepts the witnesses around |
-| hunt | 50 | the kill is almost ready: it goes after whoever is most likely to be alone |
+| hunt | 50 | the kill is almost ready: it goes after whoever is most likely to be alone (`easy`: after the nearest player) |
 | fake task | 30 | the rest of the time: it stands at the consoles of its fake task list for as long as each task takes |
 
 Its sabotages always have a reason: `hunt` (lights out before a kill), `lure` (the reactor or the oxygen, whichever is farther from the body, after one), `slow` (keep the
@@ -206,7 +206,7 @@ It remembers whom it saw, where, when and with whom, and turns that into evidenc
 | the player was next to the body when it noticed it | 3 |
 | the player says it was in a room it cannot have been in | 3 |
 | someone says it saw the player kill or use a vent | 3 |
-| the player was the last one seen with the victim | 2 |
+| the player was the last one seen with the victim, with at most one other | 2 |
 | someone finds the player suspicious | 0.5 |
 
 Reporting a body is never evidence. In a meeting a crewmate says only what is true: whom it saw doing what, and where it was. An impostor gives an alibi in a room without a
@@ -220,7 +220,9 @@ A level never gives the bot more information. One step is 1/6 s of game time.
 |---|---|---|---|
 | looks at its goals again every | 6 steps | 3 steps | step |
 | remembers what it saw for | 20 s | 60 s | the whole match |
+| with its tasks done | walks around alone | stays with the others | stays with the others |
 | votes for | whoever the chat accuses most | whoever it has evidence against (from 3 points) | the same, and it checks alibis and clears whoever it had in sight |
+| hunts | the nearest player | whoever is alone | whoever is alone |
 | kills with someone else around | sometimes | only with a vent to leave by | never, unless it can report the body and blame that one person |
 | leaves by a vent | no | yes | yes |
 | sabotages to | hunt | hunt, lure, slow | hunt, lure, slow, isolate |

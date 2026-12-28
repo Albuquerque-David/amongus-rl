@@ -94,7 +94,8 @@ class Meeting:
         for victim in fresh:
             last = mem.last_seen(victim)
             if last is not None and last.end > self.started - 30 * SECOND:
-                for k in last.company - mem.dead:
+                company = last.company - mem.dead
+                for k in company if len(company) <= 2 else ():       # in a crowd it says nothing about any of them
                     mem.add(k, "last_with", victim, last.room)
 
     def cleared(self) -> set[int]:

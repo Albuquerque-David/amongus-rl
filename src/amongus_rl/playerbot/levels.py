@@ -13,6 +13,8 @@ class Level:
     name: str
     reaction: int                 # it looks at its goals again every `reaction` steps
     memory: int | None            # how long it remembers what it saw (None = the whole match)
+    company: bool                 # crewmate: with its tasks done it stays where other people are (otherwise it walks around alone)
+    stalks: bool                  # impostor: goes after whoever is most likely to be alone (otherwise, after the nearest one)
     witnesses: str                # impostor, kills with company around: "sometimes" | "vent" (only with a vent to leave by) | "never"
     vents: bool                   # impostor: leaves by a vent after a kill
     sabotages: tuple[str, ...]    # impostor: the reasons it sabotages for ("hunt", "lure", "slow", "isolate"), see `impostor.SabotagePlan`
@@ -23,10 +25,10 @@ class Level:
 
 
 LEVELS: dict[str, Level] = {
-    "easy": Level("easy", reaction=6, memory=20 * STEPS_PER_SECOND, witnesses="sometimes", vents=False, sabotages=("hunt",), self_report=(), vote="accused", threshold=1.0, listen=12),
-    "normal": Level("normal", reaction=3, memory=60 * STEPS_PER_SECOND, witnesses="vent", vents=True, sabotages=("hunt", "lure", "slow"), self_report=("arrival",), vote="evidence",
+    "easy": Level("easy", reaction=6, memory=20 * STEPS_PER_SECOND, company=False, stalks=False, witnesses="sometimes", vents=False, sabotages=("hunt",), self_report=(), vote="accused", threshold=1.0, listen=12),
+    "normal": Level("normal", reaction=3, memory=60 * STEPS_PER_SECOND, company=True, stalks=True, witnesses="vent", vents=True, sabotages=("hunt", "lure", "slow"), self_report=("arrival",), vote="evidence",
                     threshold=3.0, listen=45),
-    "hard": Level("hard", reaction=1, memory=None, witnesses="never", vents=True, sabotages=("hunt", "lure", "slow", "isolate"), self_report=("arrival", "blame"), vote="alibis",
+    "hard": Level("hard", reaction=1, memory=None, company=True, stalks=True, witnesses="never", vents=True, sabotages=("hunt", "lure", "slow", "isolate"), self_report=("arrival", "blame"), vote="alibis",
                   threshold=3.0, listen=60),
 }
 

@@ -232,7 +232,7 @@ class Escape(Goal):
 
 
 class Hunt(Goal):
-    """With the kill almost ready: go after whoever is most likely to be alone, without sticking to them."""
+    """With the kill almost ready: go after whoever is most likely to be alone (or just the nearest one, at the lowest level), without sticking to them."""
 
     name = "hunt"
     TAIL = 3.0            # distance it keeps while the kill is not ready
@@ -253,7 +253,7 @@ class Hunt(Goal):
             s = self.memory.last_seen(k)
             if s is None or p.step - s.end > 20 * SECOND or s.company & self.memory.teammates:
                 continue
-            alone = not (s.company - self.memory.teammates)
+            alone = not (s.company - self.memory.teammates) or not self.bot.level.stalks
             out.append(((20.0 if alone else 0.0) - 0.5 * math.dist(s.pos, p.pos) - 0.5 * (p.step - s.end) / SECOND + (3.0 if k == self.prey else 0.0), k))
         return max(out, default=None)
 
@@ -345,6 +345,7 @@ class SabotagePlan:
         self.bot = bot
         self.ready_since: int | None = None
         self.last: str | None = None         # the latest sabotage, so as not to repeat it
+        self.ordered = -INF                  # when it asked for it
 
     def new_round(self) -> None:
         self.ready_since = None
@@ -358,6 +359,8 @@ class SabotagePlan:
             return None
         if self.ready_since is None:
             self.ready_since = p.step
+        if p.sabotage["doors_closed"] or p.step - self.ordered < 2 * SECOND:      # the game allows no sabotage with doors shut; and the last one may not show yet
+            return None
         reasons, crime, memory = self.bot.level.sabotages, self.bot.crime, self.bot.memory
         waited = p.step - self.ready_since
         urgent = [k for k in ("reactor", "oxygen") if k in systems]

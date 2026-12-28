@@ -39,6 +39,7 @@ What the current version does not do yet, and the limits you should know before 
 ## Bots
 
 - The bots vote and sabotage only through the assisted menu choices, never by mouse.
+- `PlayerBot` does not use role abilities, cameras, vitals or the admin table, and it plans no path through closed doors.
 - `SmartBot` does not use vents; its deduction is simple (what it saw, who was near a body, accusations in the chat).
 
 ## Multi-agent RL (experimental)
