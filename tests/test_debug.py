@@ -135,6 +135,19 @@ def test_telling_a_crewmate_what_only_the_impostor_knows_about_sabotage_is_caugh
         env.close()
 
 
+def test_showing_a_crewmate_its_tasks_with_communications_sabotaged_is_caught():
+    from amongus_rl.debug import Validator
+
+    env = amongus_v1.parallel_env(num_players=5, max_cycles=40)
+    env.reset(seed=0)
+    crew = next(p["id"] for p in env._state["players"] if p["role"] == "crew")
+    obs = {crew: env._observe(crew)}
+    obs[crew]["tasks"][0, 0] = 1.0
+    state = dict(env._state, sabotage_info={"active": True, "kind": "comms"})
+    assert any(i.startswith("obs.leak.comms") for i in Validator(env).check_observations(state, obs)[crew])
+    env.close()
+
+
 def test_seeing_through_the_light_radius_is_caught():
     env = amongus_v1.parallel_env(num_players=6, max_cycles=60, debug=True, vision_radius=2.0)
     env._in_view = lambda me, pos: True  # type: ignore[method-assign]  # everybody visible from anywhere

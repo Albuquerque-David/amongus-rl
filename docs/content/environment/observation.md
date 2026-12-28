@@ -190,6 +190,9 @@ Every task, with how it is done: [Tasks](../reference/tasks.md).
 - `door_0` to `door_15`: the closed doors you know of, one slot per door room of the current map. An impostor knows them all. A living crewmate knows only the ones in its
   field of view (the same test as for players), and none during a meeting; a ghost sees the whole ship.
 
+**Communications sabotaged.** As on the game's screen, a crewmate (alive or a ghost) loses its task list: `tasks` keeps only the line of the repair. An impostor keeps its list. The task
+icons disappear for everyone: the task layer of `map` and `ship` shows only the repair's console, and `minimap` shows no icon.
+
 ## Spirit Guide messages
 
 A Spirit Guide (a ghost role) sends a living player a message of up to 3 images, out of the game's set of 56. The game shows it in the recipient's HUD for a few

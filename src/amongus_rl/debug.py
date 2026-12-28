@@ -53,6 +53,7 @@ CHECKS = {
     "obs.leak.teammate": "a crewmate is never told who the impostors are",
     "obs.leak.undrawn": "a living player is never shown someone the game does not draw for them",
     "obs.leak.sabotage": "a crewmate is not told the sabotage cooldown, nor of a closed door it does not see (farther than its light radius, or during a meeting)",
+    "obs.leak.comms": "with communications sabotaged a crewmate's task list shows only the repair",
     "obs.mask": "the action mask is consistent (dead cannot kill or report; no kill outside the match; the no-op of each part is valid)",
     "obs.tasks": "the task list has the player's tasks (the repair of an active sabotage is one more line and is not counted) and as many done as the state counts",
     "state.tick": "the tick never goes backwards",
@@ -137,6 +138,11 @@ class Validator:
             self._check_sabotage(issues, a, o, me, state)
             self._check_mask(issues, a, o, me, state)
             self._check_task_list(issues, a, o, me)
+            info = state.get("sabotage_info") or {}
+            if info.get("active") and info.get("kind") == "comms" and me["role"] != "impostor":
+                shown = [task_row_type(r) for r in o["tasks"] if r[0] > 0.5 and task_row_type(r) not in protocol.SABOTAGE_TASK_TYPES]
+                if shown:
+                    self._flag(issues, "obs.leak.comms", f"{a} is a crewmate and still gets its tasks with communications sabotaged: {shown}")
         return out
 
     def _check_space(self, issues: list[str], a: str, o: dict[str, np.ndarray]) -> None:

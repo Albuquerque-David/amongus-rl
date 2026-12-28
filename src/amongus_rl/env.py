@@ -932,6 +932,8 @@ class AmongUsParallelEnv(ParallelEnv):
         """The player's own task list, as in the HUD: present, done, progress, then the type and the room one-hot (columns of the game's enums)."""
         out = np.zeros((MAX_TASKS, len(TASK_FIELDS)), np.float32)
         mine = sorted((t for t in self._task_report(12) if t.get("player") == agent and self._is_task_line(t)), key=lambda t: t.get("id", 0))
+        if self._comms_down() and not any(p["id"] == agent and p["role"] == "impostor" for p in self._state["players"]):
+            mine = [t for t in mine if t.get("type") in protocol.SABOTAGE_TASK_TYPES]   # the HUD replaces a crewmate's list with "Comms Sabotaged"; an impostor keeps its own
         for k, t in enumerate(mine[:MAX_TASKS]):
             mx = max(int(t.get("max_step") or 1), 1)
             step = int(t.get("step") or 0)
@@ -942,9 +944,16 @@ class AmongUsParallelEnv(ParallelEnv):
             out[k, TASK_ROOM_COL + rm] = 1.0
         return out
 
+    def _comms_down(self) -> bool:
+        """Communications are sabotaged now."""
+        info = (self._state or {}).get("sabotage_info") or {}
+        return bool(info.get("active")) and info.get("kind") == "comms"
+
     def _pending_spots(self, agent: str) -> list[tuple[float, float]]:
-        """The consoles where the agent's pending tasks are done now (what the game's map shows as task icons)."""
-        return [(loc[0], loc[1]) for t in self.pending_tasks(agent, max_age=12) for loc in t["locations"]]
+        """The consoles where the agent's pending tasks are done now (what the game's map shows as task icons). With communications sabotaged the game's map shows no task icon to anyone, impostors
+        included: only the repair's console is left (the HUD's arrow points at it)."""
+        down = self._comms_down()
+        return [(loc[0], loc[1]) for t in self.pending_tasks(agent, max_age=12) if not down or t.get("type") in protocol.SABOTAGE_TASK_TYPES for loc in t["locations"]]
 
     def _map_layers(self, agent: str, me: dict[str, Any]) -> np.ndarray:
         """Local map layers around the agent (`localmap.py`): only what it would see, plus the floor plan and its own pending tasks."""

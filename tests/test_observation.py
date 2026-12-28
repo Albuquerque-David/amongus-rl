@@ -559,6 +559,31 @@ def test_a_crewmate_knows_only_the_closed_doors_it_sees_and_never_the_sabotage_c
     env.close()
 
 
+def test_sabotaged_communications_hide_the_tasks_as_the_game_does():
+    from amongus_rl.layout import task_row_type
+    env = make(num_players=4)
+    env.reset(seed=0)
+    players = env._state["players"]
+    imp = next(p["id"] for p in players if p["role"] == "impostor")
+    crew = next(p for p in players if p["role"] == "crew")
+    rows = []
+    for a in (imp, crew["id"]):
+        rows += [{"player": a, "id": 1, "type": "SwipeCard", "room": "Admin", "step": 0, "max_step": 1, "locations": [[1.0, 1.0]]},
+                 {"player": a, "id": 2, "type": "FixComms", "room": "Comms", "step": 0, "max_step": None, "locations": [[9.0, 9.0]]}]
+    env._tasks_cache = (env._state["tick"], tuple(int(p["tasks_done"]) for p in players), rows)
+    listed = lambda a: [task_row_type(r) for r in env._observe(a)["tasks"] if r[0] > 0.5]  # noqa: E731
+    env._state["sabotage_info"] = {"active": True, "kind": "lights", "countdown": -1.0, "timer": 0.0, "doors_closed": []}
+    assert listed(crew["id"]) == ["SwipeCard", "FixComms"] and len(env._pending_spots(crew["id"])) == 2     # another sabotage hides nothing
+    env._state["sabotage_info"]["kind"] = "comms"
+    for alive in (True, False):                                             # the HUD says only "Comms Sabotaged", to a ghost too
+        crew["alive"] = alive
+        assert listed(crew["id"]) == ["FixComms"]
+    assert listed(imp) == ["SwipeCard", "FixComms"]                         # an impostor keeps its list
+    assert env._pending_spots(crew["id"]) == env._pending_spots(imp) == [(9.0, 9.0)]   # no task icon for anyone, only the repair
+    assert len(env.pending_tasks(crew["id"])) == 2                          # bots' and rewards' view is unchanged
+    env.close()
+
+
 def test_cooldowns_use_the_full_duration_the_game_reports():
     env = make(num_players=4)
     env.reset(seed=0)
