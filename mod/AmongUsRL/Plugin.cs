@@ -195,7 +195,7 @@ internal static class Server
                 Connected = true;
                 using var stream = client.GetStream();
                 using var reader = new StreamReader(stream, Encoding.UTF8);
-                using var writer = new StreamWriter(stream, new UTF8Encoding(false)) { AutoFlush = true, NewLine = "\n" };
+                using var writer = new StreamWriter(stream, new UTF8Encoding(false), 1 << 16) { AutoFlush = true, NewLine = "\n" };
                 string? line;
                 int invalid = 0;
                 while ((line = reader.ReadLine()) != null)
