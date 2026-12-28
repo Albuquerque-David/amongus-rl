@@ -172,6 +172,18 @@ def kill_game(wait: float = 20.0) -> bool:
     return not running()
 
 
+def _screen_in_use(display: str | None) -> bool:
+    """Is any Windows program (a copy of the game or its Wine) running on this X display?"""
+    want = f"DISPLAY={display}".encode()
+    for entry in Path("/proc").iterdir():
+        try:
+            if entry.name.isdigit() and (entry / "comm").read_text().strip().endswith(".exe") and want in (entry / "environ").read_bytes().split(b"\0"):
+                return True
+        except OSError:
+            continue
+    return False
+
+
 def _kill_xvfb() -> None:
     """Closes the Xvfb the headless mode started (only if the saved pid is still an Xvfb)."""
     try:
@@ -407,7 +419,7 @@ class GameLauncher:
         return ok and not port_open(self.port, self.host)
 
     def _stop_own_copy(self) -> bool:
-        """Closes only the copy of the game that listens on this launcher's port; the other copies and the shared screen are left alone. A copy with its own prefix
+        """Closes only the copy of the game that listens on this launcher's port, and the Xvfb this object started once nothing else uses it; the other copies are left alone. A copy with its own prefix
         (`instance` >= 1) is closed with all of its Wine (wineserver and services, Unity's crash handler): left running, they make the next game started in that
         prefix hang. A copy in the game's own prefix closes only its Windows programs (that prefix's Wine may serve other copies)."""
         for sig in (signal.SIGTERM, signal.SIGKILL):
@@ -418,9 +430,26 @@ class GameLauncher:
                     pass
             for _ in range(20):
                 if self._copy_gone():
+                    self._close_own_screen()
                     return True
                 time.sleep(0.5)
         return self._copy_gone()
+
+    def _close_own_screen(self) -> None:
+        """Closes the Xvfb this object started, unless another copy of the game was opened on it (`display=`)."""
+        if self._xvfb is None or _screen_in_use(self.display):
+            return
+        self._xvfb.terminate()
+        try:
+            self._xvfb.wait(5)
+        except subprocess.TimeoutExpired:
+            self._xvfb.kill()
+        try:
+            if XVFB_PIDFILE.read_text().strip() == str(self._xvfb.pid):
+                XVFB_PIDFILE.unlink()
+        except OSError:
+            pass
+        self._xvfb, self.display = None, self.given_display   # the next `start` opens a new one
 
     def _copy_pids(self) -> list[int]:
         """The processes `_stop_own_copy` closes: those carrying this copy's mark in their environment (`AMONGUSRL_INSTANCE`, or `AMONGUSRL_PORT` for a copy in the game's prefix)."""

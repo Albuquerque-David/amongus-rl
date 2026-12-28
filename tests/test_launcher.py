@@ -171,3 +171,31 @@ def test_a_copy_is_closed_with_all_of_its_wine(tmp_path):
         for p in procs:
             p.kill()
             p.wait()
+
+
+@linux_only
+def test_a_copy_closes_the_screen_it_started_once_nobody_else_uses_it(tmp_path, monkeypatch):
+    """Each extra copy starts its own Xvfb: left behind, they pile up. A copy that somebody opened on that screen keeps it alive."""
+    if shutil.which("sh") is None or shutil.which("sleep") is None:
+        pytest.skip("no `sh` or `sleep` program")
+    monkeypatch.setattr(launcher, "XVFB_PIDFILE", tmp_path / "xvfb.pid")
+    monkeypatch.setattr(launcher, "port_open", lambda port, host="127.0.0.1": False)
+    monkeypatch.delenv("DISPLAY_HEADLESS", raising=False)
+    exe = tmp_path / "Game.exe"
+    exe.write_text("#!/bin/sh\nwhile :; do sleep 1; done\n")
+    exe.chmod(0o755)
+    screen = subprocess.Popen(["sleep", "60"])
+    other = subprocess.Popen([str(exe)], env={**os.environ, "DISPLAY": ":9731"})
+    try:
+        time.sleep(0.3)
+        g = launcher.GameLauncher("headless", port=7797, instance=96)
+        g._xvfb, g.display = screen, ":9731"          # what a start leaves
+        launcher.XVFB_PIDFILE.write_text(str(screen.pid))
+        assert g.stop() and screen.poll() is None and g.display == ":9731"
+        other.kill()
+        other.wait()
+        assert g.stop() and screen.poll() is not None and g.display is None and not launcher.XVFB_PIDFILE.exists()
+    finally:
+        for p in (screen, other):
+            p.kill()
+            p.wait()
