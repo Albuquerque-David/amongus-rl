@@ -28,6 +28,7 @@ def test_perceiver_decodes_meeting_sabotage_tasks_and_cooldowns():
     meeting_state(env, "Results", reporter=2, results={"votes": [{"target": 1, "n": 2}], "skips": 1, "voters": [{"voter": 0, "target": 1}, {"voter": 2, "target": -1}], "tie": False,
                                                        "exiled": 1, "exiled_was_impostor": False})
     env._state["sabotage_info"] = {"active": True, "kind": "oxygen", "countdown": 20.0, "timer": 0.0, "doors_closed": [2]}
+    env._state["players"][0]["role"] = "impostor"   # the closed doors: in a meeting only an impostor still knows them
     env._state["players"][0]["cooldowns"] = {"kill": 10.0, "ability": 0.0, "ability2": 0.0, "sabotage": 0.0}
     env._tasks_cache = (env._state["tick"], tuple(int(p["tasks_done"]) for p in env._state["players"]), [
         {"player": "player_0", "id": 1, "type": "SwipeCard", "room": "Admin", "step": 0, "max_step": 1}])

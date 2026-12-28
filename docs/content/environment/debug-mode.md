@@ -73,6 +73,7 @@ Each problem has a code. The full list is `amongus_rl.debug.CHECKS`:
 | `obs.leak.hidden` | a player out of view carries no position and no life |
 | `obs.leak.range` | nobody is visible farther than the viewer's light radius (checked while the viewer is alive and not in a meeting) |
 | `obs.leak.teammate` | a crewmate is never told who the impostors are |
+| `obs.leak.sabotage` | a crewmate is not told the sabotage cooldown, nor of a closed door it does not see |
 | `obs.leak.undrawn` | a living player is never shown someone the game does not draw for them (a ghost, a player inside a vent, an invisible Phantom) |
 | `obs.mask` | the action mask is consistent: the dead cannot kill or report, nobody can kill outside the match, and the no-op of `move`, `mouse_event`, `target`, `sabotage`, `vent_to` and the empty image slot are always valid |
 | `obs.tasks` | a crewmate's task list has its tasks and as many done as the state counts (the repair of an active sabotage is an extra line and is not counted) |

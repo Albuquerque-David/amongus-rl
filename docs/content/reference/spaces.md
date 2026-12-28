@@ -14,7 +14,7 @@ The numbers below are for **7 players** (`num_players=7`); what depends on N is 
 | `action_mask` | `Dict` (section 3) | mask of the actions valid now (one part per action field, section 3) |
 | `spirit` | `Box(0, 1, shape=(3, 3, 56), float32)` | Spirit Guide messages you see now: 3 messages (0 = the newest) x 3 images (ordered) x 56 images of the game, one-hot; all zero = none. No sender |
 | `meeting` | `Box(0, 1, shape=(103,), float32)` | meeting in progress or the last one's result: vector of 103 entries (section 1.4); the who-voted-for-whom matrix only exists with non-anonymous votes |
-| `sabotage` | `Box(0, 1, shape=(26,), float32)` | active sabotage (which, countdown, cooldown) and closed doors: vector of 26 entries (section 1.5) |
+| `sabotage` | `Box(0, 1, shape=(26,), float32)` | active sabotage (which, countdown, cooldown) and the closed doors the player knows of: vector of 26 entries (section 1.5) |
 | `tasks` | `Box(0, 1, shape=(16, 144), float32)` | the player's own task list as in the HUD: 16 x 144 (section 1.6) |
 | `map` | `Box(0, 1, shape=(6, 32, 32), float32)` | map layers around the agent, centred on it, north up (`map_view=(32, 0.5)`; `map_view=False` turns it off) |
 | `minimap` | `Box(0, 1, shape=(3, 64, 64), float32)` | the game's own map of the whole ship (the map button), only while the player has it open; all zeros when closed (section 1.3b) |
@@ -159,7 +159,7 @@ Vote matrix: index `47 + 8*voter + target` (target `7` = skipped).
 
 ### 1.5 `sabotage` : vector of 26 entries
 
-Which sabotage is active (one-hot, the on-screen alert), the countdown and the system cooldown (fractions of the largest value seen in the episode) and the closed doors, per `door_N` slot (each slot's room comes in `state.sabotage_doors`).
+Which sabotage is active (one-hot, the on-screen alert), its countdown (fraction of the largest value seen in the episode), the system cooldown (impostors only) and the closed doors the player knows of, per `door_N` slot: an impostor knows them all, a crewmate only those in its field of view (each slot's room comes in `state.sabotage_doors`).
 
 | Index | Field | What it is |
 |---|---|---|
@@ -172,23 +172,23 @@ Which sabotage is active (one-hot, the on-screen alert), the countdown and the s
 | 6 | `kind_mushroom` | the active sabotage is `mushroom` |
 | 7 | `active` | a sabotage is active |
 | 8 | `countdown` | countdown remaining (reactor, oxygen, helicopter), fraction of the largest value seen |
-| 9 | `cooldown` | sabotage system cooldown remaining, fraction |
-| 10 | `door_0` | the door of slot `door_0` is closed |
-| 11 | `door_1` | the door of slot `door_1` is closed |
-| 12 | `door_2` | the door of slot `door_2` is closed |
-| 13 | `door_3` | the door of slot `door_3` is closed |
-| 14 | `door_4` | the door of slot `door_4` is closed |
-| 15 | `door_5` | the door of slot `door_5` is closed |
-| 16 | `door_6` | the door of slot `door_6` is closed |
-| 17 | `door_7` | the door of slot `door_7` is closed |
-| 18 | `door_8` | the door of slot `door_8` is closed |
-| 19 | `door_9` | the door of slot `door_9` is closed |
-| 20 | `door_10` | the door of slot `door_10` is closed |
-| 21 | `door_11` | the door of slot `door_11` is closed |
-| 22 | `door_12` | the door of slot `door_12` is closed |
-| 23 | `door_13` | the door of slot `door_13` is closed |
-| 24 | `door_14` | the door of slot `door_14` is closed |
-| 25 | `door_15` | the door of slot `door_15` is closed |
+| 9 | `cooldown` | sabotage system cooldown remaining, fraction; impostors only (0 for a crewmate) |
+| 10 | `door_0` | a door of slot `door_0` is closed, as far as the player knows |
+| 11 | `door_1` | a door of slot `door_1` is closed, as far as the player knows |
+| 12 | `door_2` | a door of slot `door_2` is closed, as far as the player knows |
+| 13 | `door_3` | a door of slot `door_3` is closed, as far as the player knows |
+| 14 | `door_4` | a door of slot `door_4` is closed, as far as the player knows |
+| 15 | `door_5` | a door of slot `door_5` is closed, as far as the player knows |
+| 16 | `door_6` | a door of slot `door_6` is closed, as far as the player knows |
+| 17 | `door_7` | a door of slot `door_7` is closed, as far as the player knows |
+| 18 | `door_8` | a door of slot `door_8` is closed, as far as the player knows |
+| 19 | `door_9` | a door of slot `door_9` is closed, as far as the player knows |
+| 20 | `door_10` | a door of slot `door_10` is closed, as far as the player knows |
+| 21 | `door_11` | a door of slot `door_11` is closed, as far as the player knows |
+| 22 | `door_12` | a door of slot `door_12` is closed, as far as the player knows |
+| 23 | `door_13` | a door of slot `door_13` is closed, as far as the player knows |
+| 24 | `door_14` | a door of slot `door_14` is closed, as far as the player knows |
+| 25 | `door_15` | a door of slot `door_15` is closed, as far as the player knows |
 
 ### 1.6 `tasks` : 16 x 144
 
@@ -292,7 +292,7 @@ It is what the mod returns on every step; the environment turns it into the obse
 | `doors_closed` | how many doors are closed |
 | `bodies` | how many bodies there are (not yet reported) |
 | `meeting` | meeting: `{active, state, reporter, body, anonymous, players: [{id, dead, voted}], results}`; `body` (hidden: rewards and debug only) = the player number of the body the meeting was called for, -1 for the emergency button; `results` (after the count, until the next meeting) = `{votes: [{target, n}], skips, voters (null with anonymous votes), tie, exiled, exiled_was_impostor (only with the Confirm Impostor option)}` |
-| `sabotage_info` | sabotage: `{active, kind, countdown (reactor, oxygen, helicopter; -1 none), timer (system cooldown), doors_closed: [slots], by}`; `by` (hidden: rewards and debug only) = the player number who started the active sabotage, -1 none or unknown |
+| `sabotage_info` | sabotage: `{active, kind, countdown (reactor, oxygen, helicopter; -1 none), timer (system cooldown), doors_closed: [slots], doors: [{slot, pos}] (every closed door and where it is), by}`; `by` (hidden: rewards and debug only) = the player number who started the active sabotage, -1 none or unknown |
 | `kills` | hidden (rewards and debug only): the episode's kills, `{killer, victim, tick, time}` (player numbers; read from the game's own kill, `PlayerControl.MurderPlayer`); the step's are the ones not in the previous state |
 | `failed_kills` | hidden (rewards and debug only): kills a Guardian Angel's protection blocked, `{killer, victim, protected_by, tick, time}` |
 | `interrogations` | hidden (rewards and debug only): the episode's Detective interrogations, `{detective, suspect, tick, time}` (read from the game's own `DetectiveRole.Interrogate`) |

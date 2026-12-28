@@ -132,15 +132,24 @@ internal static class SabotageInfo
         if (ship == null || ship.Systems == null) return null;
         string? kind = Active(out float countdown);
         var doors = new List<int>();
+        var closed = new List<object>();
         try
         {
             var rooms = Acts.DoorRooms();
-            foreach (var d in ship.AllDoors) if (!d.IsOpen) { int slot = rooms.IndexOf(d.Room); if (slot >= 0 && !doors.Contains(slot)) doors.Add(slot); }
+            foreach (var d in ship.AllDoors)
+            {
+                if (d.IsOpen) continue;
+                int slot = rooms.IndexOf(d.Room);
+                if (slot < 0) continue;
+                if (!doors.Contains(slot)) doors.Add(slot);
+                var at = d.transform.position;
+                closed.Add(new { slot, pos = new[] { at.x, at.y } }); // where each closed door is: the environment tells a crewmate only about the ones it sees
+            }
         }
         catch { }
         return new
         {
-            active = kind != null, kind, countdown, timer = DummyActs.SabotageTimerValue(), doors_closed = doors,
+            active = kind != null, kind, countdown, timer = DummyActs.SabotageTimerValue(), doors_closed = doors, doors = closed,
             by = RewardFacts.SabotageBy(kind != null), // who started it (hidden information: rewards and debug only, never the observation)
         };
     }

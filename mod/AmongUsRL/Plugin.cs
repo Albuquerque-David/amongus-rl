@@ -715,7 +715,7 @@ internal static class Ticker
                     protocol = Plugin.ProtocolVersion,
                     game_version = Application.version,
                     mod_version = Plugin.Version,
-                    features = new[] { "body_positions", "spirit_msg", "frame", "light_radius", "dummy_actions", "meeting", "sabotage_info", "cooldowns", "reward_facts", "judge_overruled", "role_facts" }, // what the environment's observation asks of the mod (env.py checks it)
+                    features = new[] { "body_positions", "spirit_msg", "frame", "light_radius", "dummy_actions", "meeting", "sabotage_info", "cooldowns", "reward_facts", "judge_overruled", "role_facts", "closed_doors" }, // what the environment's observation asks of the mod (env.py checks it)
                     map_size = 20.0, // provisional (the hello has no map yet): the environment measures the real size with the map_geometry operation (map bounds)
                     step_game_seconds = Rt.FixedUpdates * Time.fixedDeltaTime,
                     fixed_delta_time = Time.fixedDeltaTime,

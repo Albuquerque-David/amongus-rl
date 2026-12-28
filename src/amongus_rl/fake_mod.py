@@ -271,7 +271,7 @@ class ToyGame:
             "bodies": len(self.bodies),
             "body_positions": [list(b) for b in self.bodies],
             "sabotage": sab["name"] if sab else None,
-            "sabotage_info": {"active": bool(sab), "kind": sab["name"] if sab and sab["name"] in protocol.SABOTAGE_SYSTEMS else None, "countdown": -1.0, "timer": 0.0, "doors_closed": [],
+            "sabotage_info": {"active": bool(sab), "kind": sab["name"] if sab and sab["name"] in protocol.SABOTAGE_SYSTEMS else None, "countdown": -1.0, "timer": 0.0, "doors_closed": [], "doors": [],
                               "by": sab["by"] if sab else -1},
             "kills": [dict(k) for k in getattr(self, "kills", [])],
             "failed_kills": [dict(k) for k in getattr(self, "failed_kills", [])],
@@ -630,7 +630,7 @@ class _Handler(socketserver.StreamRequestHandler):
                         "protocol": protocol.PROTOCOL_VERSION,
                         "game_version": "toy",
                         "mod_version": "fake",
-                        "features": ["body_positions", "spirit_msg", "frame", "light_radius", "meeting", "sabotage_info", "cooldowns", "reward_facts", "judge_overruled", "role_facts"],
+                        "features": ["body_positions", "spirit_msg", "frame", "light_radius", "meeting", "sabotage_info", "cooldowns", "reward_facts", "judge_overruled", "role_facts", "closed_doors"],
                         "map_size": MAP_SIZE,
                     }
                     if self.server.graphics is not None:

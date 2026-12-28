@@ -329,7 +329,7 @@ class AmongUsParallelEnv(ParallelEnv):
         """The observation needs mod features (bodies, Spirit Guide message, meeting, sabotage, cooldowns and `frame` if `pixels`). An old mod would fail silently."""
         have = set(self._mod_info.get("features", []))
         need = {"body_positions", "spirit_msg", "meeting", "sabotage_info", "cooldowns"} | ({"frame"} if self.pixels else set())
-        need |= {"light_radius"} if self.mod_address is not None else set()
+        need |= {"light_radius", "closed_doors"} if self.mod_address is not None else set()
         if need - have:
             raise RuntimeError(f"the mod does not offer {sorted(need - have)} (observation features): rebuild and install the mod (scripts/install_mod.sh) and restart the game")
         facts = sorted(FACT_TERMS & set(self.intermediate_rewards))
@@ -754,7 +754,7 @@ class AmongUsParallelEnv(ParallelEnv):
         out = {"obs": obs, "ui": self._ui(me), "action_mask": self._mask(me)}
         out["spirit"] = self._spirit(me)[0]
         out["meeting"] = self._meeting(s)
-        out["sabotage"] = self._sabotage(s)
+        out["sabotage"] = self._sabotage(s, me)
         out["tasks"] = self._tasks_list(agent)
         if self.map_view:
             out["map"] = self._map_layers(agent, me)
@@ -886,8 +886,17 @@ class AmongUsParallelEnv(ParallelEnv):
                     out[mat + voter * (n + 1) + col] = 1.0
         return out
 
-    def _sabotage(self, s: dict[str, Any]) -> np.ndarray:
-        """Active sabotage: which, countdown and system cooldown (fractions of the largest value seen) and closed doors per slot."""
+    def _closed_doors_for(self, me: dict[str, Any], info: dict[str, Any]) -> set[int]:
+        """The door slots `me` knows are closed. An impostor knows them all (its sabotage map); a crewmate only those with a closed door in its field of view, and none in a meeting."""
+        if me["role"] == "impostor":
+            return {int(k) for k in info.get("doors_closed", [])}
+        if (self._state or {}).get("phase") == "meeting":
+            return set()
+        return {int(d["slot"]) for d in info.get("doors", []) if self._in_view(me, d["pos"])}
+
+    def _sabotage(self, s: dict[str, Any], me: dict[str, Any]) -> np.ndarray:
+        """The sabotage as player `me` knows it: which one is active and its countdown (the alert everyone gets), the system's cooldown (impostors only: only they have the sabotage button) and the
+        closed doors it knows of, per slot."""
         out = np.zeros(len(SABOTAGE_FIELDS), np.float32)
         info = s.get("sabotage_info")
         if not info:
@@ -901,12 +910,13 @@ class AmongUsParallelEnv(ParallelEnv):
             if cd >= 0:
                 self._sab_max[kind] = max(self._sab_max.get(kind, 0.0), cd)
                 out[idx["countdown"]] = min(cd / self._sab_max[kind], 1.0) if self._sab_max[kind] > 0 else 0.0
-        timer = max(float(info.get("timer", 0.0)), 0.0)
-        self._sab_cd_max = max(self._sab_cd_max, timer)
-        out[idx["cooldown"]] = min(timer / self._sab_cd_max, 1.0) if self._sab_cd_max > 0 else 0.0
-        for slot in info.get("doors_closed", []):
-            if 0 <= int(slot) < protocol.N_DOORS:
-                out[idx[f"door_{int(slot)}"]] = 1.0
+        if me["role"] == "impostor":
+            timer = max(float(info.get("timer", 0.0)), 0.0)
+            self._sab_cd_max = max(self._sab_cd_max, timer)
+            out[idx["cooldown"]] = min(timer / self._sab_cd_max, 1.0) if self._sab_cd_max > 0 else 0.0
+        for slot in self._closed_doors_for(me, info):
+            if 0 <= slot < protocol.N_DOORS:
+                out[idx[f"door_{slot}"]] = 1.0
         return out
 
     @staticmethod

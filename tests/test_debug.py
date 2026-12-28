@@ -124,6 +124,17 @@ def test_telling_a_crewmate_who_the_impostors_are_is_caught():
     env.close()
 
 
+def test_telling_a_crewmate_what_only_the_impostor_knows_about_sabotage_is_caught():
+    from amongus_rl.layout import SABOTAGE_FIELDS
+
+    for field in ("cooldown", "door_2"):   # the sabotage cooldown, and a closed door nobody sees
+        k = SABOTAGE_FIELDS.index(field)
+        env = amongus_v1.parallel_env(num_players=5, max_cycles=40, debug=True)
+        corrupt_observations(env, lambda e, a, o, k=k: o["sabotage"].__setitem__(k, 1.0))
+        assert "obs.leak.sabotage" in codes(run_episode(env, steps=5))
+        env.close()
+
+
 def test_seeing_through_the_light_radius_is_caught():
     env = amongus_v1.parallel_env(num_players=6, max_cycles=60, debug=True, vision_radius=2.0)
     env._in_view = lambda me, pos: True  # type: ignore[method-assign]  # everybody visible from anywhere

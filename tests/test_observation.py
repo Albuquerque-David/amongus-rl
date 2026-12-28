@@ -518,16 +518,44 @@ def test_sabotage_observation_kind_countdown_cooldown_and_doors():
     env = make(num_players=4)
     env.reset(seed=0)
     assert not env._observe("player_0")["sabotage"].any()
-    env._state["sabotage_info"] = {"active": True, "kind": "reactor", "countdown": 30.0, "timer": 0.0, "doors_closed": [0, 3]}
-    v = env._observe("player_0")["sabotage"]
+    imp = next(p["id"] for p in env._state["players"] if p["role"] == "impostor")
+    env._state["sabotage_info"] = {"active": True, "kind": "reactor", "countdown": 30.0, "timer": 0.0, "doors_closed": [0, 3], "doors": []}
+    v = env._observe(imp)["sabotage"]
     assert v[idx["kind_reactor"]] == 1 and v[idx["active"]] == 1 and v[idx["countdown"]] == 1.0 and v[idx["door_0"]] == 1 and v[idx["door_3"]] == 1 and v[idx["door_1"]] == 0
     env._state["sabotage_info"]["countdown"] = 15.0
-    assert env._observe("player_0")["sabotage"][idx["countdown"]] == 0.5          # fraction of the largest value seen (30)
+    assert all(env._observe(a)["sabotage"][idx["countdown"]] == 0.5 for a in env.agents)          # fraction of the largest value seen (30); everyone gets the alert
     env._state["sabotage_info"] = {"active": False, "kind": None, "countdown": -1.0, "timer": 20.0, "doors_closed": []}
-    env._observe("player_0")
+    env._observe(imp)
     env._state["sabotage_info"]["timer"] = 10.0
-    v = env._observe("player_0")["sabotage"]
+    v = env._observe(imp)["sabotage"]
     assert v[idx["active"]] == 0 and v[idx["cooldown"]] == 0.5 and not any(v[idx[f"kind_{k}"]] for k in ("lights", "reactor"))
+    env.close()
+
+
+def test_a_crewmate_knows_only_the_closed_doors_it_sees_and_never_the_sabotage_cooldown():
+    from amongus_rl.layout import SABOTAGE_FIELDS
+    idx = {k: i for i, k in enumerate(SABOTAGE_FIELDS)}
+    env = make(num_players=4, vision_radius=3.0)
+    env.reset(seed=0)
+    imp = next(p for p in env._state["players"] if p["role"] == "impostor")
+    crew = next(p for p in env._state["players"] if p["role"] == "crew")
+    crew["pos"] = [5.0, 5.0]
+    env._state["sabotage_info"] = {"active": False, "kind": None, "countdown": -1.0, "timer": 15.0, "doors_closed": [0, 3, 5],
+                                   "doors": [{"slot": 0, "pos": [6.0, 5.0]}, {"slot": 3, "pos": [5.0, 15.0]}, {"slot": 5, "pos": [15.0, 5.0]}, {"slot": 5, "pos": [5.0, 7.0]}]}
+
+    def doors(agent):
+        v = env._observe(agent)["sabotage"]
+        return {k for k in range(16) if v[idx[f"door_{k}"]] == 1.0}
+
+    assert doors(imp["id"]) == {0, 3, 5} and env._observe(imp["id"])["sabotage"][idx["cooldown"]] == 1.0   # its sabotage map; the largest value seen so far
+    assert doors(crew["id"]) == {0, 5}                                       # slot 3 is far away; one of slot 5's two doors is near
+    assert env._observe(crew["id"])["sabotage"][idx["cooldown"]] == 0.0      # it has no sabotage button
+    env._localmap = LocalMap(fine_grid(walls_col=5.5), (32, 0.5), 8.0)
+    assert doors(crew["id"]) == {5}                                          # a wall now stands before slot 0's door
+    env._state["phase"] = "meeting"
+    assert doors(crew["id"]) == set()                                        # at the table it sees no door
+    env._state["phase"], crew["alive"] = "playing", False
+    assert doors(crew["id"]) == {0, 3, 5}                                    # a ghost sees the whole ship
     env.close()
 
 
