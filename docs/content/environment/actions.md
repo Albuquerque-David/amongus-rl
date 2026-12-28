@@ -160,8 +160,9 @@ system's own cooldown (separate from the button's) is over, and no closed doors 
 ## Meetings and voting
 
 A meeting starts when someone presses `report` near a body, or uses the emergency button: `use` at the button opens the emergency window, and then you click its
-big button (with assistance, the mod presses it after `emergency_seconds`). The game's limits apply: the button is blocked at the start of a match and the room
-sets how many meetings each player may call.
+big button (with assistance, the mod presses it after `emergency_seconds`). The game's limits apply: the button is blocked at the start of a match, during a sabotage and
+for a while after a meeting, and the room sets how many meetings each player may call. A dummy has no window to open: it stands at the button for `emergency_seconds` and
+then calls the meeting, if the game has the button active for it at that moment; otherwise nothing happens and it is free again.
 
 During a meeting nobody walks, kills or reports. Voting depends on the level:
 

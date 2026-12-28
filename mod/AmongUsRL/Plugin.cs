@@ -802,7 +802,15 @@ internal static class Ticker
                     if (Enum.TryParse<AmongUs.GameOptions.FloatOptionNames>(fname, out var fn) && o != null) d[fname] = Try(() => o.GetFloat(fn));
                 foreach (var iname in new[] { "DiscussionTime", "NumEmergencyMeetings", "EmergencyCooldown", "NumShortTasks", "NumLongTasks", "NumCommonTasks" })
                     if (Enum.TryParse<AmongUs.GameOptions.Int32OptionNames>(iname, out var inn) && o != null) d[iname] = Try(() => o.GetInt(inn));
-                return JsonSerializer.Serialize(new { type = "get_options", options = d, anonymous_votes = MeetingInfo.Anonymous() });
+                // What the game itself recommends for each number of players (index = players): the reference for whether a room is balanced.
+                var rec = new
+                {
+                    kill_cooldown = Try(() => (int[])AmongUs.GameOptions.NormalGameOptionsV10.RecommendedKillCooldown), impostors = Try(() => (int[])AmongUs.GameOptions.NormalGameOptionsV10.RecommendedImpostors),
+                    max_impostors = Try(() => (int[])AmongUs.GameOptions.NormalGameOptionsV10.MaxImpostors),
+                };
+                var emergencies = new Dictionary<string, object?>();
+                foreach (var ep in PlayerControl.AllPlayerControls) if (ep != null) emergencies[$"player_{ep.PlayerId}"] = Try(() => ep.RemainingEmergencies);
+                return JsonSerializer.Serialize(new { type = "get_options", options = d, anonymous_votes = MeetingInfo.Anonymous(), recommended = rec, emergencies_left = emergencies });
             }
             case "map_consoles": return JsonSerializer.Serialize(DummyActs.MapConsoles()); // diagnostics: the scene's map tables (admin)
             case "bodies_dump": return JsonSerializer.Serialize(DummyActs.Bodies()); // diagnostics
