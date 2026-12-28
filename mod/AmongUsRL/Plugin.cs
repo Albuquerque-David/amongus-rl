@@ -897,6 +897,27 @@ internal static class Ticker
         return list;
     }
 
+    /// <summary>The room the task list shows for the task's current step. The game moves `StartAt` on after each step only for the local player (`UpdateArrowAndLocation`); a dummy's stayed at the first step's
+    /// room, so for a dummy it is the room of the console the game itself associates with the task now, unless `StartAt` is already one of those.</summary>
+    private static string? RoomOf(PlayerControl pc, PlayerTask task)
+    {
+        var listed = Try(() => task.StartAt.ToString());
+        if (pc.AmOwner || Try(() => task.IsComplete)) return listed;
+        string? next = null;
+        var ship = ShipStatus.Instance;
+        if (ship == null || ship.AllConsoles == null) return listed;
+        foreach (var c in ship.AllConsoles)
+        {
+            if (c == null) continue;
+            var f = Try(() => c.FindTask(pc));
+            if (f == null || f.Id != task.Id) continue;
+            var room = Try(() => c.Room.ToString());
+            if (room == listed) return listed;
+            next ??= room;
+        }
+        return next ?? listed;
+    }
+
     // Inventory for measuring (task assistance, stage A0): each player's tasks and the map's consoles. Read-only.
     private static string TasksReport()
     {
@@ -933,7 +954,7 @@ internal static class Ticker
                     owner_team = Try(() => pc.Data.Role.IsImpostor) ? "impostor" : "crew",
                     id = Try(() => (int)t.Id),
                     type = Try(() => t.TaskType.ToString()),
-                    room = Try(() => t.StartAt.ToString()),
+                    room = RoomOf(pc, t),
                     has_location = Try(() => t.HasLocation),
                     step = Try(() => t.TaskStep),
                     length = Try(() => norm?.Length.ToString()),
@@ -1448,7 +1469,20 @@ internal static class DummyMove
         {
             return pc.moveable && MeetingHud.Instance == null && ExileController.Instance == null && IntroCutscene.Instance == null;
         }
-        catch { return pc.CanMove; } // when in doubt, the game's own answer
+        catch { return false; }
+    }
+}
+
+/// <summary>
+/// The same answer for the game's own rules: `Console.CanUse`, `Vent.CanUse` and `SystemConsole.CanUse` ask `PlayerControl.CanMove`, so a dummy could not start a task, enter a vent or repair while the
+/// local player had a minigame open. Only dummies are affected; the local player keeps the game's answer.
+/// </summary>
+[HarmonyPatch(typeof(PlayerControl), nameof(PlayerControl.CanMove), MethodType.Getter)]
+internal static class DummyCanMovePatch
+{
+    public static void Postfix(PlayerControl __instance, ref bool __result)
+    {
+        if (__instance.isDummy && !__instance.AmOwner && Safety.Allowed) __result = DummyMove.CanMove(__instance);
     }
 }
 
