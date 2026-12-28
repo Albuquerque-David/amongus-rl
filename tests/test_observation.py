@@ -540,14 +540,14 @@ def test_a_crewmate_knows_only_the_closed_doors_it_sees_and_never_the_sabotage_c
     imp = next(p for p in env._state["players"] if p["role"] == "impostor")
     crew = next(p for p in env._state["players"] if p["role"] == "crew")
     crew["pos"] = [5.0, 5.0]
-    env._state["sabotage_info"] = {"active": False, "kind": None, "countdown": -1.0, "timer": 15.0, "doors_closed": [0, 3, 5],
+    env._state["sabotage_info"] = {"active": False, "kind": None, "countdown": -1.0, "timer": 15.0, "timer_full": 30.0, "doors_closed": [0, 3, 5],
                                    "doors": [{"slot": 0, "pos": [6.0, 5.0]}, {"slot": 3, "pos": [5.0, 15.0]}, {"slot": 5, "pos": [15.0, 5.0]}, {"slot": 5, "pos": [5.0, 7.0]}]}
 
     def doors(agent):
         v = env._observe(agent)["sabotage"]
         return {k for k in range(16) if v[idx[f"door_{k}"]] == 1.0}
 
-    assert doors(imp["id"]) == {0, 3, 5} and env._observe(imp["id"])["sabotage"][idx["cooldown"]] == 1.0   # its sabotage map; the largest value seen so far
+    assert doors(imp["id"]) == {0, 3, 5} and env._observe(imp["id"])["sabotage"][idx["cooldown"]] == 0.5   # its sabotage map; 15 s of the 30 s the game reports
     assert doors(crew["id"]) == {0, 5}                                       # slot 3 is far away; one of slot 5's two doors is near
     assert env._observe(crew["id"])["sabotage"][idx["cooldown"]] == 0.0      # it has no sabotage button
     env._localmap = LocalMap(fine_grid(walls_col=5.5), (32, 0.5), 8.0)
@@ -556,6 +556,24 @@ def test_a_crewmate_knows_only_the_closed_doors_it_sees_and_never_the_sabotage_c
     assert doors(crew["id"]) == set()                                        # at the table it sees no door
     env._state["phase"], crew["alive"] = "playing", False
     assert doors(crew["id"]) == {0, 3, 5}                                    # a ghost sees the whole ship
+    env.close()
+
+
+def test_cooldowns_use_the_full_duration_the_game_reports():
+    env = make(num_players=4)
+    env.reset(seed=0)
+    me = env._state["players"][0]
+    cd = lambda f: round(env.layout.self_view(env._observe("player_0")["obs"])[f], 6)  # noqa: E731
+    me["cooldown_full"] = {"kill": 25.0, "ability": 0.0, "ability2": 0.0, "sabotage": 30.0}
+    me["cooldowns"] = {"kill": 10.0, "ability": 8.0, "ability2": 0.0, "sabotage": 10.0}
+    assert (cd("cd_kill"), cd("cd_sabotage")) == (0.4, round(10 / 30, 6))    # the first value of the match is not 1
+    assert cd("cd_ability") == 1.0                                           # unknown full duration: the largest value seen
+    me["cooldowns"]["kill"] = 25.0
+    assert cd("cd_kill") == 1.0
+    me["cooldowns"]["kill"] = 10.0
+    assert cd("cd_kill") == 0.4                                              # the same seconds read the same before and after the first kill
+    me["cooldowns"]["kill"] = 40.0
+    assert cd("cd_kill") == 1.0                                              # never above 1
     env.close()
 
 

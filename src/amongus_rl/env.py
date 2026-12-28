@@ -218,7 +218,7 @@ class AmongUsParallelEnv(ParallelEnv):
         self._minimap = None   # MiniMap (the game's own map, whole ship), created with the local map
         self._frame: np.ndarray | None = None  # pixels of the local player's screen (with `pixels`), re-read every step
         self._spirit_seen: dict[str, set[int]] = {}  # ids of the Spirit Guide messages already announced in `infos`, per player
-        self._cd_max: dict[tuple[str, str], float] = {}   # largest cooldown seen per player and button (normalizes the cooldowns)
+        self._cd_max: dict[tuple[str, str], float] = {}   # largest cooldown seen per player and button (the scale when the game does not report the full duration)
         self._sab_max: dict[str, float] = {}               # largest countdown seen per sabotage
         self._sab_cd_max = 0.0                             # largest sabotage-system cooldown seen
         self._recorder = MatchRecorder(record_dir) if record_dir else None
@@ -329,7 +329,7 @@ class AmongUsParallelEnv(ParallelEnv):
         """The observation needs mod features (bodies, Spirit Guide message, meeting, sabotage, cooldowns and `frame` if `pixels`). An old mod would fail silently."""
         have = set(self._mod_info.get("features", []))
         need = {"body_positions", "spirit_msg", "meeting", "sabotage_info", "cooldowns"} | ({"frame"} if self.pixels else set())
-        need |= {"light_radius", "closed_doors"} if self.mod_address is not None else set()
+        need |= {"light_radius", "closed_doors", "cooldown_full"} if self.mod_address is not None else set()
         if need - have:
             raise RuntimeError(f"the mod does not offer {sorted(need - have)} (observation features): rebuild and install the mod (scripts/install_mod.sh) and restart the game")
         facts = sorted(FACT_TERMS & set(self.intermediate_rewards))
@@ -827,13 +827,15 @@ class AmongUsParallelEnv(ParallelEnv):
         return images, recent
 
     def _cooldowns(self, agent: str, me: dict[str, Any]) -> list[float]:
-        """Remaining fraction of each cooldown (kill, ability, ability 2, sabotage); 0 = ready. Normalized by the largest value seen in this episode."""
+        """Remaining fraction of each cooldown (kill, ability, ability 2, sabotage); 0 = ready. The whole is the full duration the game reports (`cooldown_full`: the room's options);
+        without it (0), the largest value seen in this episode."""
         cd = me.get("cooldowns") or {}
+        full = me.get("cooldown_full") or {}
         out = []
         for _field, key in zip(COOLDOWN_FIELDS, ("kill", "ability", "ability2", "sabotage")):
             rem = max(float(cd.get(key, 0.0) or 0.0), 0.0)
-            mx = max(self._cd_max.get((agent, key), 0.0), rem)
-            self._cd_max[(agent, key)] = mx
+            seen = self._cd_max[(agent, key)] = max(self._cd_max.get((agent, key), 0.0), rem)
+            mx = float(full.get(key, 0.0) or 0.0) or seen
             out.append(min(rem / mx, 1.0) if mx > 0 else 0.0)
         return out
 
@@ -913,7 +915,8 @@ class AmongUsParallelEnv(ParallelEnv):
         if me["role"] == "impostor":
             timer = max(float(info.get("timer", 0.0)), 0.0)
             self._sab_cd_max = max(self._sab_cd_max, timer)
-            out[idx["cooldown"]] = min(timer / self._sab_cd_max, 1.0) if self._sab_cd_max > 0 else 0.0
+            full = float(info.get("timer_full", 0.0) or 0.0) or self._sab_cd_max
+            out[idx["cooldown"]] = min(timer / full, 1.0) if full > 0 else 0.0
         for slot in self._closed_doors_for(me, info):
             if 0 <= slot < protocol.N_DOORS:
                 out[idx[f"door_{slot}"]] = 1.0

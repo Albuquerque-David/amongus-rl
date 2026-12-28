@@ -86,8 +86,10 @@ The first 35 entries:
 | `spirit_recent_0` to `_2` | how fresh each visible Spirit Guide message is (see [Spirit Guide messages](#spirit-guide-messages)) |
 | `cd_kill`, `cd_ability`, `cd_ability2`, `cd_sabotage` | remaining fraction of each cooldown, 0 = ready |
 
-Cooldowns and sabotage countdowns are fractions of the largest value seen in the episode, because the game does not report the full duration: the first value
-you see reads 1 and then falls to 0. For the local player the seconds are the number the HUD button shows; for dummy players, the game's own timers.
+Each cooldown is a fraction of its full duration in the room's options (`KillCooldown`, the role's cooldown, the sabotage system's own delay), so the same value always
+means the same number of seconds. A match starts with 10 s of kill cooldown, for example, which reads 0.4 in a room with a 25 s cooldown. `cd_ability` also counts down a running
+effect (shapeshifted, invisible, tracking, in a vent), so its scale is the longer of the role's cooldown and duration. When the game does not report the full duration
+(`cd_ability2`), the scale is the largest value seen in the episode. For the local player the seconds are the number the HUD button shows; for dummy players, the game's own timers.
 
 ### Other players
 

@@ -60,10 +60,10 @@ The player itself (indices 0 to 34), then a block of 6 fields for each of the ot
 | 28 | `spirit_recent_0` | how recent the Spirit Guide message 0 you see is (0 = the newest): 1 = just appeared, falls to 0 when it vanishes (0 = none); the images are in `spirit` |
 | 29 | `spirit_recent_1` | how recent the Spirit Guide message 1 you see is (0 = the newest): 1 = just appeared, falls to 0 when it vanishes (0 = none); the images are in `spirit` |
 | 30 | `spirit_recent_2` | how recent the Spirit Guide message 2 you see is (0 = the newest): 1 = just appeared, falls to 0 when it vanishes (0 = none); the images are in `spirit` |
-| 31 | `cd_kill` | remaining fraction of the kill cooldown (0 = ready), normalized by the largest value seen in the episode; for the local player it is the HUD button's number |
-| 32 | `cd_ability` | remaining fraction of the ability cooldown (0 = ready), normalized by the largest value seen in the episode; for the local player it is the HUD button's number |
-| 33 | `cd_ability2` | remaining fraction of the ability 2 cooldown (0 = ready), normalized by the largest value seen in the episode; for the local player it is the HUD button's number |
-| 34 | `cd_sabotage` | remaining fraction of the sabotage cooldown (0 = ready), normalized by the largest value seen in the episode; for the local player it is the HUD button's number |
+| 31 | `cd_kill` | remaining fraction of the kill cooldown (0 = ready), of its full duration in the room's options (the largest value seen in the episode when the game does not report it); for the local player it is the HUD button's number |
+| 32 | `cd_ability` | remaining fraction of the ability cooldown (0 = ready), of its full duration in the room's options (the largest value seen in the episode when the game does not report it); for the local player it is the HUD button's number |
+| 33 | `cd_ability2` | remaining fraction of the ability 2 cooldown (0 = ready), of its full duration in the room's options (the largest value seen in the episode when the game does not report it); for the local player it is the HUD button's number |
+| 34 | `cd_sabotage` | remaining fraction of the sabotage cooldown (0 = ready), of its full duration in the room's options (the largest value seen in the episode when the game does not report it); for the local player it is the HUD button's number |
 
 Block of the other player `k` (k = 0 to 5): indices `self_size + 6*k + j`, with `self_size` = 35.
 
@@ -172,7 +172,7 @@ Which sabotage is active (one-hot, the on-screen alert), its countdown (fraction
 | 6 | `kind_mushroom` | the active sabotage is `mushroom` |
 | 7 | `active` | a sabotage is active |
 | 8 | `countdown` | countdown remaining (reactor, oxygen, helicopter), fraction of the largest value seen |
-| 9 | `cooldown` | sabotage system cooldown remaining, fraction; impostors only (0 for a crewmate) |
+| 9 | `cooldown` | sabotage system cooldown remaining, fraction of its full duration; impostors only (0 for a crewmate) |
 | 10 | `door_0` | a door of slot `door_0` is closed, as far as the player knows |
 | 11 | `door_1` | a door of slot `door_1` is closed, as far as the player knows |
 | 12 | `door_2` | a door of slot `door_2` is closed, as far as the player knows |
@@ -292,7 +292,7 @@ It is what the mod returns on every step; the environment turns it into the obse
 | `doors_closed` | how many doors are closed |
 | `bodies` | how many bodies there are (not yet reported) |
 | `meeting` | meeting: `{active, state, reporter, body, anonymous, players: [{id, dead, voted}], results}`; `body` (hidden: rewards and debug only) = the player number of the body the meeting was called for, -1 for the emergency button; `results` (after the count, until the next meeting) = `{votes: [{target, n}], skips, voters (null with anonymous votes), tie, exiled, exiled_was_impostor (only with the Confirm Impostor option)}` |
-| `sabotage_info` | sabotage: `{active, kind, countdown (reactor, oxygen, helicopter; -1 none), timer (system cooldown), doors_closed: [slots], doors: [{slot, pos}] (every closed door and where it is), by}`; `by` (hidden: rewards and debug only) = the player number who started the active sabotage, -1 none or unknown |
+| `sabotage_info` | sabotage: `{active, kind, countdown (reactor, oxygen, helicopter; -1 none), timer (system cooldown), timer_full (its full duration; 0 unknown), doors_closed: [slots], doors: [{slot, pos}] (every closed door and where it is), by}`; `by` (hidden: rewards and debug only) = the player number who started the active sabotage, -1 none or unknown |
 | `kills` | hidden (rewards and debug only): the episode's kills, `{killer, victim, tick, time}` (player numbers; read from the game's own kill, `PlayerControl.MurderPlayer`); the step's are the ones not in the previous state |
 | `failed_kills` | hidden (rewards and debug only): kills a Guardian Angel's protection blocked, `{killer, victim, protected_by, tick, time}` |
 | `interrogations` | hidden (rewards and debug only): the episode's Detective interrogations, `{detective, suspect, tick, time}` (read from the game's own `DetectiveRole.Interrogate`) |
@@ -319,6 +319,7 @@ Each player in `players`:
 | `tasks_total` | the player's tasks |
 | `in_vent` | inside a vent |
 | `cooldowns` | seconds left to kill, use the ability, ability 2 and sabotage: `{kill, ability, ability2, sabotage}` (local player: the HUD button's number; fakes: the game's kill timer and the room's cooldown) |
+| `cooldown_full` | full duration in seconds of each of those cooldowns, from the room's options: `{kill, ability, ability2, sabotage}` (0 = unknown). `ability` is the longer of the role's cooldown and effect duration, since the button counts both |
 | `light_radius` | the player's vision radius in game units, computed by the game (`ShipStatus.CalculateLightRadius`: role, lights off, room options); used for the field of view |
 | `shifted_as` | id of the player the Shapeshifter is shifted into, or `null` |
 | `can` | what is valid now (becomes the action mask; see `Can` in `protocol.py`) |

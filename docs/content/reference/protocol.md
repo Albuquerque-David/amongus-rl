@@ -54,7 +54,7 @@ Errors come back as `{"type": "error", "message": "..."}`; `ModClient` raises `M
 | `protocol` | protocol version (`2`) |
 | `game_version` | the game's version string |
 | `mod_version` | `0.1.0` (`fake` for the fake mod) |
-| `features` | `body_positions`, `spirit_msg`, `frame`, `light_radius`, `dummy_actions`, `meeting`, `sabotage_info`, `cooldowns`, `reward_facts`, `judge_overruled`, `role_facts`, `closed_doors` (where each closed door is). The environment refuses a mod that lacks what it needs (`reward_facts`, `judge_overruled` and `role_facts` only when a reward term that reads them is turned on) |
+| `features` | `body_positions`, `spirit_msg`, `frame`, `light_radius`, `dummy_actions`, `meeting`, `sabotage_info`, `cooldowns`, `reward_facts`, `judge_overruled`, `role_facts`, `closed_doors` (where each closed door is), `cooldown_full` (the full duration of each cooldown). The environment refuses a mod that lacks what it needs (`reward_facts`, `judge_overruled` and `role_facts` only when a reward term that reads them is turned on) |
 | `map_size` | provisional `20.0`; the environment measures the real bounds with `map_geometry` |
 | `step_game_seconds`, `fixed_delta_time` | game time of a step, and of one physics tick |
 | `time_scale`, `pause_between_steps` | the values in use |

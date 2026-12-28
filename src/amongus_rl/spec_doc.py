@@ -56,7 +56,7 @@ for _i in range(SPIRIT_MESSAGES):
     SELF_DESC[f"spirit_recent_{_i}"] = (f"how recent the Spirit Guide message {_i} you see is (0 = the newest): 1 = just appeared, falls to 0 when it vanishes (0 = none); the images are in `spirit`")
 
 for _k, _d in zip(COOLDOWN_FIELDS, ("kill", "ability", "ability 2", "sabotage")):
-    SELF_DESC[_k] = f"remaining fraction of the {_d} cooldown (0 = ready), normalized by the largest value seen in the episode; for the local player it is the HUD button's number"
+    SELF_DESC[_k] = f"remaining fraction of the {_d} cooldown (0 = ready), of its full duration in the room's options (the largest value seen in the episode when the game does not report it); for the local player it is the HUD button's number"
 
 MEETING_SCALAR_DESC = {
     "active": "a meeting is in progress", "discussion": "state: discussion", "voting": "state: voting (the who-voted sticker is public)", "results": "state: results (vote count on screen)",
@@ -68,7 +68,7 @@ MEETING_PLAYER_DESC = {"dead": "the player is dead", "voted": "already voted in 
                        "ejected": "was ejected"}
 TASK_DESC = {"present": "there is a task in this place of the list", "done": "completed", "progress": "current step / the task's steps", "type_*": "task type, one-hot: one column per entry of `protocol.TASK_TYPES` (`type_FixWiring`...)",
              "room_*": "room, one-hot: one column per entry of `protocol.ROOM_TYPES` (`room_Electrical`...)"}
-SABOTAGE_DESC_FIELDS = {"active": "a sabotage is active", "countdown": "countdown remaining (reactor, oxygen, helicopter), fraction of the largest value seen", "cooldown": "sabotage system cooldown remaining, fraction; impostors only (0 for a crewmate)"}
+SABOTAGE_DESC_FIELDS = {"active": "a sabotage is active", "countdown": "countdown remaining (reactor, oxygen, helicopter), fraction of the largest value seen", "cooldown": "sabotage system cooldown remaining, fraction of its full duration; impostors only (0 for a crewmate)"}
 
 SLOT_DESC = {
     "visible": "1 if the other player is in the field of view (the game's light radius and shadows for the living; ghosts and meetings: everyone)",
