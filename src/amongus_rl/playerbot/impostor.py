@@ -354,15 +354,16 @@ class SabotagePlan:
         """(sabotage, reason) to start now, or None."""
         systems = [k for k in ("lights", "comms", "reactor", "oxygen") if p.can_sabotage(k)]
         doors = [i for i in range(len(self.bot.plan.door_rooms)) if p.can_sabotage(f"door_{i}")]
-        if not self.bot.sabotages or not (systems or doors):
+        if not systems:
             self.ready_since = None
-            return None
-        if self.ready_since is None:
+        elif self.ready_since is None:
             self.ready_since = p.step
-        if p.sabotage["doors_closed"] or p.step - self.ordered < 2 * SECOND:      # the game allows no sabotage with doors shut; and the last one may not show yet
+        if not self.bot.sabotages or not (systems or doors):
+            return None
+        if p.sabotage["doors_closed"] or p.step - self.ordered < 2 * SECOND:      # with doors shut the game allows nothing but other doors; and the last order may not show yet
             return None
         reasons, crime, memory = self.bot.level.sabotages, self.bot.crime, self.bot.memory
-        waited = p.step - self.ready_since
+        waited = p.step - self.ready_since if self.ready_since is not None else 0
         urgent = [k for k in ("reactor", "oxygen") if k in systems]
         if not p.alive:                                          # a ghost: keep the crew busy
             order = [k for k in ("reactor", "comms", "oxygen", "lights") if k in systems and k != self.last]

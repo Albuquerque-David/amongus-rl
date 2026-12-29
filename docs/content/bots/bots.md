@@ -220,7 +220,10 @@ It remembers whom it saw, where, when and with whom, and turns that into evidenc
 | the player says it was in a room it cannot have been in (only `hard` votes on it) | 3 |
 | someone says it saw the player kill or use a vent (with `engineers=True`, a vent counts as an opinion) | 3 |
 | the player was the last one seen with the victim, with at most one other | 2 |
+| someone says it saw the player near the body, or last saw the victim with it | 1 |
 | someone accuses the player of anything else | 0.5 |
+
+Of what one speaker says against a player, only the heaviest thing counts.
 
 Reporting a body is never evidence.
 
@@ -257,12 +260,12 @@ everybody else has voted.
 
 - **`easy`** votes for whoever was accused by most players in this meeting; one accusation is enough, and it breaks a tie at random. What it saw itself, a kill or a vent, counts
   too.
-- **`normal`** adds up the points of the table above and votes for the player with most, from 3 points; below that, or with two players tied, it skips. Accusations alone hardly ever
-  reach 3 points: it wants something it saw, or a witness.
+- **`normal`** adds up the points of the table above and votes for the player with most, from 3 points; below that, or with two players tied, it skips. Opinions alone hardly ever
+  reach 3 points: it wants something it saw, a witness, or several players with a clue against the same one.
 - **`hard`** does the same with two more checks. It compares what each player says about where it was with where it saw them, and it clears whoever it had in sight since the victims
   were last seen: against those, only a kill or a vent it saw counts.
-- **An impostor**, at any level, votes with the crowd: for the crewmate accused by most other players, at random between equals. If nobody else accused a crewmate it skips. It
-  never votes for another impostor.
+- **An impostor**, at any level, votes for the crewmate it accused itself. If it accused nobody it goes with the crowd: the crewmate accused by most other players, at random
+  between equals; if there is none, it skips. It never votes for another impostor.
 
 ### Levels
 

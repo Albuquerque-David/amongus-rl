@@ -21,9 +21,11 @@ WEIGHTS = {
     "last_with": 2.0,        # the last one seen with the victim
     "contradiction": 3.0,    # says it was in a room it cannot have been in
     "witness_says": 3.0,     # someone says it SAW this player kill or use a vent
+    "clue": 1.0,             # someone says it saw this player near the body, or with the victim
     "accused": 0.5,          # someone finds this player suspicious
 }
 CERTAIN = ("saw_kill", "saw_vent")
+CLAIMS = ("witness_says", "clue", "accused")     # what others say, the heaviest first
 SAME_STAY = 3                # steps out of sight that do not interrupt a sighting (someone passing behind a corner)
 SETTLE = 6                   # steps it waits for a body to show up before it decides that someone who vanished at a vent used it
 COMPANY = 3.5                # units within which two players are together
@@ -209,6 +211,14 @@ class Memory:
         """Notes a fact, once: the same fact again changes nothing."""
         if suspect != self.index:
             self.facts.setdefault((suspect, kind, about), Fact(suspect, kind, about, self.now, room))
+
+    def hear(self, suspect: int, kind: str, speaker: int) -> None:
+        """Notes what `speaker` says about a player (one of `CLAIMS`). Only the heaviest thing each speaker says counts."""
+        if any((suspect, k, speaker) in self.facts for k in CLAIMS[:CLAIMS.index(kind) + 1]):
+            return
+        for k in CLAIMS:
+            self.facts.pop((suspect, k, speaker), None)
+        self.add(suspect, kind, speaker)
 
     def facts_about(self, suspect: int, kinds: tuple[str, ...] = tuple(WEIGHTS)) -> list[Fact]:
         """What it still remembers against a player, the heaviest first."""

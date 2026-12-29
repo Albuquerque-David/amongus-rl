@@ -12,9 +12,10 @@ from ..botapi import Act, Percept
 from ..protocol import MAX_CHAT
 from .floorplan import FloorPlan, spoken
 from .levels import STEPS_PER_SECOND as SECOND
-from .memory import CERTAIN, Memory
+from .memory import CERTAIN, CLAIMS, Memory
 
 _KILLED, _VENTED = re.compile(r"\bi saw (.+?) (?:kill|murder)", re.I), re.compile(r"\bi saw (.+?) (?:use|using|enter|leave|in) (?:a |the )?vent", re.I)
+_CLUE = re.compile(r"\b(near the body|last saw)\b", re.I)
 _ACCUSES = re.compile(r"\b(sus|suspicious|near the body|last saw|kill(?:ed|er)?|impostor|lying|liar|vent(?:ed)?)\b", re.I)
 _WAS_IN = re.compile(r"\bi was (?:in|at) ([^.,;!?]+)", re.I)
 _TELLS = ("saw_kill", "saw_vent", "vent_hint", "near_body", "last_with")      # what it can tell the others, the strongest first
@@ -23,7 +24,7 @@ _DEFENDS = re.compile(r"\b(not me|innocent|was with me|clear(?:ed)?|vouch)\b", r
 
 @dataclass(frozen=True)
 class Heard:
-    """What a message says: `kind` = "witness" (saw it kill), "vented" (saw it use a vent), "accused" (an opinion) or "was_in" (the speaker's alibi)."""
+    """What a message says: `kind` = "witness" (saw it kill), "vented" (saw it use a vent), "clue" (saw it near the body or with the victim), "accused" (an opinion) or "was_in" (the speaker's alibi)."""
     kind: str
     subject: int
     room: str | None = None
@@ -44,7 +45,7 @@ def read_message(p: Percept, plan: FloorPlan | None, speaker: int, text: str) ->
         elif named and _ACCUSES.search(sentence) and not _DEFENDS.search(sentence):
             # "I last saw VICTIM with X" and "X was near the body": the accused is the last living player named
             living = [k for k in named if not (p.meeting and p.meeting.dead[k])]
-            out += [Heard("accused", living[-1])] if living else []
+            out += [Heard("clue" if _CLUE.search(sentence) else "accused", living[-1])] if living else []
     return out
 
 
@@ -70,6 +71,7 @@ class Meeting:
         self.answered = False
         self.voting_since: int | None = None
         self.voted = False
+        self.blamed: int | None = None               # an impostor: the player it accused itself
         self.new_dead: list[int] = []
         self.verdict: tuple[int | None, float] = (None, 0.0)
 
@@ -125,8 +127,8 @@ class Meeting:
                         self.memory.add(speaker, "contradiction", self.started, heard.room)
                     continue
                 self.accusers.setdefault(heard.subject, set()).add(speaker)
-                kind = "witness_says" if heard.kind == "witness" or (heard.kind == "vented" and not self.memory.engineers) else "accused"
-                self.memory.add(heard.subject, kind, speaker)
+                kind = "witness_says" if heard.kind == "witness" or (heard.kind == "vented" and not self.memory.engineers) else "clue" if heard.kind == "clue" else "accused"
+                self.memory.hear(heard.subject, kind, speaker)
 
     def contradicted(self, speaker: int, room: str) -> bool:
         """The bot saw the player so far from that room, so little before the meeting, that it cannot have been there."""
@@ -172,6 +174,7 @@ class Meeting:
         said = [f"I found a body{_in(murder)}"] if own else []
         scapegoat = self.scapegoat(p)
         if scapegoat is not None:
+            self.blamed = scapegoat
             said.append(f"I saw {name(scapegoat)} near the body{_in(murder)}" if own else f"I think {name(scapegoat)} is suspicious")
         if rooms:
             said.append(f"I was in {spoken(rooms[0])}")
@@ -201,8 +204,10 @@ class Meeting:
         rooms = self.memory.recent_rooms(60.0)
         where = f"I was in {spoken(rooms[0])}. " if rooms and not p.is_impostor else ""
         who = min(against)
-        if p.is_impostor and who in self.memory.teammates:
-            return None
+        if p.is_impostor:
+            if who in self.memory.teammates:
+                return None
+            self.blamed = who if self.blamed is None else self.blamed
         return _pack([f"{where}It was not me", f"{p.name_of(who)} is lying"])[0] if p.is_impostor or any(f.about == who for f in self.memory.facts.values() if f.suspect == self.bot.index) else f"{where}It was not me"
 
     # ---- vote
@@ -212,7 +217,9 @@ class Meeting:
         if not ok:
             return None
         accused = {k: len(self.accusers.get(k, ())) for k in ok}
-        if p.is_impostor:                                                            # with the crowd, as long as it is against the crew
+        if p.is_impostor and self.blamed in ok:                                      # it votes for whoever it accused
+            return self.blamed
+        if p.is_impostor:                                                            # otherwise with the crowd, as long as it is against the crew
             top = max(accused.values())
             pool = [k for k in ok if accused[k] == top]
             return pool[int(self.bot.rng.integers(len(pool)))] if top > 0 else None
@@ -221,7 +228,7 @@ class Meeting:
             scores = {k: float(accused[k]) + self.memory.suspicion(k, CERTAIN) for k in ok}
         else:
             cleared = self.cleared() if level.vote == "alibis" else set()
-            kinds = (*_TELLS, "witness_says", "accused") + (("contradiction",) if level.vote == "alibis" else ())
+            kinds = (*_TELLS, *CLAIMS) + (("contradiction",) if level.vote == "alibis" else ())
             scores = {k: self.memory.suspicion(k, CERTAIN if k in cleared else kinds) for k in ok}
         best = max(scores.values())
         pool = [k for k in ok if scores[k] == best]

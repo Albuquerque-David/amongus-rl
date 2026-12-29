@@ -486,6 +486,10 @@ def test_it_sabotages_for_a_reason_and_not_always_the_lights():
     s.state["sabotage_info"] = {"active": False, "doors_closed": [0]}
     s.step(20)
     assert s.sabotages == ["door_0"]                                                  # nothing else while the doors are shut: the game would ignore it
+    s = alone("hard", spots={1: (17, 5), 2: (23, 5)})
+    s.offers["sabotages"] = ["door_0", "door_1"]                                      # in the cooldown of the other sabotages the game still shuts doors
+    s.step(4)
+    assert s.sabotages == ["door_0"]
     kinds = set()
     for seed in range(12):
         s = Scene("normal", me=1, spots={1: (17, 5), 0: CAF, 2: CAF, 3: CAF, 4: CAF}, seed=seed)
@@ -550,6 +554,30 @@ def test_what_is_said_twice_counts_once():
     assert s.bot.memory.suspicion(1) == 0.5
 
 
+def test_only_the_heaviest_thing_each_speaker_says_counts_and_a_sighting_weighs_more_than_an_opinion():
+    s = Scene("normal", spots={0: CAF, 1: ELE, 2: ELE, 3: ELE, 4: ELE})
+    s.players[2]["alive"] = False
+    s.meeting()
+    said = []
+    for speaker, text in ((3, "I think P1 is suspicious"), (3, "I last saw P2 with P1 in Electrical"), (3, "P1 sus"), (4, "I saw P1 near the body"), (4, "I saw P1 kill P2")):
+        s.say(speaker, text)
+        s.step()
+        said.append(s.bot.memory.suspicion(1))
+    assert said == [0.5, 1.0, 1.0, 2.0, 4.0]
+
+
+def test_three_sightings_convince_a_crewmate_but_three_opinions_do_not():
+    for text, votes in (("I last saw P2 with P1", [1]), ("I think P1 is suspicious", [None])):
+        s = Scene("normal", spots={0: CAF, 1: ELE, 2: ELE, 3: ELE, 4: ELE})
+        s.players[2]["alive"] = False
+        s.bot.memory.hear(1, "clue" if "saw" in text else "accused", 2)              # what P2 said in an earlier meeting
+        s.meeting()
+        for speaker in (3, 4):
+            s.say(speaker, text)
+        s.step(200)
+        assert s.votes == votes, text
+
+
 def test_messages_are_read_back():
     s = Scene()
     s.meeting()
@@ -563,6 +591,7 @@ def test_messages_are_read_back():
     assert read("I saw P1 kill P2 in Storage") == [Heard("witness", 1)]
     assert read("I saw P1 use a vent in Electrical. I was in Electrical") == [Heard("vented", 1), Heard("was_in", 4, "Electrical")]
     assert read("I think P3 is suspicious") == [Heard("accused", 3)] and read("P3 sus") == [Heard("accused", 3)]
+    assert read("I saw P1 near the body in Storage") == [Heard("clue", 1)] and read("I last saw P1 with P2 in Storage") == [Heard("clue", 2)]
     assert read("I was in Storage with P3") == [Heard("was_in", 4, "Storage")]
     assert read("P3 was with me, not suspicious") == [] and read("hello everyone") == []
 
@@ -620,6 +649,28 @@ def test_an_impostor_never_accuses_or_votes_for_its_partner_and_joins_the_crowd_
         s.say(0, "I think P2 is suspicious")
         s.step(200)
         assert not any("P3" in t for t in s.said) and s.votes == [2]
+
+
+def test_an_impostor_votes_for_whoever_it_accused():
+    accused = 0
+    for seed in range(20):
+        s = Scene("normal", me=1, spots={1: (17, 5)}, seed=seed)
+        s.step(3)
+        s.meeting(reporter=4)
+        s.step(200)
+        blamed = [k for k in (0, 2, 3, 4) if any(f"think P{k} is suspicious" in t for t in s.said)]
+        assert s.votes == (blamed or [None])
+        accused += bool(blamed)
+    assert 0 < accused < 20                                                           # with nobody accused, half of the times it says nothing against anyone
+    s = Scene("normal", me=1, spots={1: (17, 5)})
+    s.step(3)
+    s.meeting(reporter=4)
+    s.step(36)                                                                        # it has spoken but not voted, and then somebody else is accused
+    assert s.said and not s.votes
+    first = s.bot.meeting.blamed
+    s.say(4, "I think P3 is suspicious" if first != 3 else "I think P2 is suspicious")
+    s.step(200)
+    assert s.votes == [first if first is not None else 3]
 
 
 def test_after_the_meeting_it_starts_afresh():
