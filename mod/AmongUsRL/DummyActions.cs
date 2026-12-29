@@ -147,24 +147,16 @@ internal static class DummyActs
 
     internal static float SabotageTimerValue() => SabotageTimer();
 
-    private static bool SabotageAllowed(PlayerControl pc)
+    // The sabotages the game would accept now from this player: the same rule as the local player's.
+    private static List<string> Sabotages(PlayerControl pc)
     {
         var info = pc.Data;
-        if (info == null || info.IsDead || info.Role == null || !info.Role.IsImpostor) return false;
-        if (Acts.SabotageActive() || Acts.DoorsClosed() > 0) return false; // the game blocks in these cases (as for the local player)
-        return SabotageTimer() <= 0.01f;                                   // shared sabotage cooldown
-    }
-
-    private static List<string> Sabotages()
-    {
-        var l = new List<string>();
-        foreach (var n in Acts.AvailableSabotages()) l.Add(n);
-        return l;
+        return info == null || info.IsDead || info.Role == null || !info.Role.IsImpostor ? new List<string>() : Acts.SabotagesNow();
     }
 
     private static void Sabotage(PlayerControl pc, string name)
     {
-        if (!SabotageAllowed(pc) || !Sabotages().Contains(name)) return;
+        if (!Sabotages(pc).Contains(name)) return;
         if (name.StartsWith("door_") && int.TryParse(name.AsSpan(5), out var slot))
         {
             var rooms = Acts.DoorRooms();
@@ -216,10 +208,7 @@ internal static class DummyActs
             can["vent"] = inVent || NearestUsableVent(pc) != null;
             if (semantic && inVent) can["vent_to"] = VentNeighbors(pc);
         }
-        if (SabotageAllowed(pc))
-        {
-            if (semantic) can["sabotages"] = Sabotages();   // dummies have no HUD: only the assisted menu choice sabotages, never the button
-        }
+        if (semantic) can["sabotages"] = Sabotages(pc);   // dummies have no HUD: only the assisted menu choice sabotages, never the button
         switch (rt)
         {
             case RoleTypes.Scientist:

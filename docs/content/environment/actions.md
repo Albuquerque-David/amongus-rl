@@ -136,12 +136,14 @@ Every role was exercised in the real game with the HUD buttons and the mouse. To
 The `sabotage` button is valid for a living impostor when the game would accept it: the button is not cooling down, no sabotage is in progress, the sabotage
 system's own cooldown (separate from the button's) is over, and no closed doors are blocking sabotage.
 
-- At the `human` level, `sabotage` opens the sabotage map and you click a system icon or a door with the mouse. The map's icons are not listed in the `ui`
+- At the `human` level, `sabotage` opens the sabotage map and you click a system icon or a door with the mouse. The `map` button opens it too, even in the cooldown. The map's icons are not listed in the `ui`
   observation; find them in `pixels` or learn their positions.
 - With assistance, the `sabotage` part chooses directly: `1` lights, `2` comms, `3` reactor, `4` oxygen, `8` to `23` the door slots `door_0` to `door_15`.
   Values `5` to `7` (`heli`, `seismic`, `mushroom`) belong to other maps. The mod opens the sabotage map and triggers the icon as a player would; a door slot
-  closes the doors of one room, and the raw state's `sabotage_doors` says which room each slot is. The mask offers only what the map has now.
-- Closing doors blocks the other sabotages until the doors reopen (a game rule).
+  closes the doors of one room, and the raw state's `sabotage_doors` says which room each slot is. The mask offers only what the game would accept now.
+- Doors follow their own rule, the game's. The doors of a room can be shut when no sabotage is in progress and that room has waited 30 seconds since they last shut (every
+  room waits 10 seconds at the start of a match). Doors shut elsewhere do not matter, and neither does the cooldown of the other sabotages, so the mask may offer doors alone.
+- While any door is shut, the other sabotages are blocked.
 - On the Skeld, lights, communications, reactor, oxygen and doors were checked in the real game.
 - Dummy impostors sabotage only through the `sabotage` part (with assistance): a dummy has no screen, so its `sabotage` button opens nothing.
 - Repairs are tasks for the crew: `use` at the repair console, then the repair minigame. The reactor needs two players at its two consoles at once, oxygen

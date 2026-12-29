@@ -133,6 +133,18 @@ internal static class SabotageRepair
             if (who == "local") ship.RpcUpdateSystem(sys, b); else ship.UpdateSystem(sys, pc, b);
             sent = new { system = sys.ToString(), @byte = b, player = who };
         }
+        // `{"click_doors": "Cafeteria"}`: what a click on that room's doors does in the open sabotage map (`MapRoom.SabotageDoors`).
+        var overlay = Try(() => MapBehaviour.Instance != null ? MapBehaviour.Instance.infectedOverlay : null);
+        if (msg.TryGetProperty("click_doors", out var roomEl) && overlay != null && overlay.rooms != null)
+            foreach (var r in overlay.rooms) if (r != null && r.room.ToString() == roomEl.GetString()) { r.SabotageDoors(); sent = new { clicked = r.room.ToString() }; }
+        var doorTimers = new Dictionary<string, float>();
+        foreach (var room in Acts.DoorRooms()) doorTimers[room.ToString()] = Acts.DoorTimer(room);
+        var doors = new
+        {
+            timers = doorTimers, closed = Acts.DoorsClosed(), sabotage_timer = DummyActs.SabotageTimerValue(), any_active = Acts.SabotageActive(), overlay = overlay != null,
+            can_use_doors = overlay != null && Try(() => overlay.CanUseDoors), can_use_sabotage = overlay != null && Try(() => overlay.CanUseSabotage),
+            doors_preventing = overlay != null && Try(() => overlay.DoorsPreventingSabotage),
+        };
         var systems = new Dictionary<string, object?>();
         foreach (var (name, sys) in new[] { ("lights", SystemTypes.Electrical), ("comms", SystemTypes.Comms), ("reactor", SystemTypes.Reactor), ("oxygen", SystemTypes.LifeSupp) })
         {
@@ -168,6 +180,6 @@ internal static class SabotageRepair
                     }
             }
         }
-        return new { type = "sabotage_probe", sent, systems };
+        return new { type = "sabotage_probe", doors, sent, systems };
     }
 }

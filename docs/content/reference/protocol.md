@@ -174,7 +174,7 @@ Lab shortcuts and display (tests and demos only; the environment's defaults neve
 | `kill` | `player` (victim), `by` (optional killer) | kills through the game's kill RPC |
 | `set_option` | `name` (a room option: on/off, e.g. `AnonymousVotes`, or a number, e.g. `KillCooldown`), `value` | changes a room option; reply `set_option` |
 | `spirit_lab` | `images` (optional) | delivers a Spirit Guide message to the local player; reply `spirit_lab` |
-| `sabotage_probe` | optional `system`, `byte`, `player` | reads the sabotage systems and can send one raw system update; reply `sabotage_probe` |
+| `sabotage_probe` | optional `system`, `byte`, `player`, `click_doors` | reads the sabotage systems and the timer of each room's doors; can send one raw system update, or click a room's doors in the open sabotage map; reply `sabotage_probe` |
 | `screenshot` | `path` | saves the screen as a PNG in `BepInEx/amongus-rl/screenshots/`, named after the file name of `path` (any folder in `path` is ignored); replies with the saved path |
 | `demo_label` | `text` | draws a label at the top of the screen (empty text removes it) |
 
