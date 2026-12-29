@@ -251,6 +251,9 @@ class Meeting:
     def _speak(self, p: Percept, a: Act) -> None:
         if not p.can_chat or p.step < self.speak_at:
             return
+        if self.bot.speaker is not None:           # the model writes the message, and the speaker's limits say whether it may ask again
+            self.bot.speaker.request()
+            return
         if self.lines is None:
             self.lines = self.compose(p)
         line = self.lines.pop(0) if self.lines else self._defence(p)

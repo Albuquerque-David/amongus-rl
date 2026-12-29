@@ -6,9 +6,9 @@
   uv run python examples/llm_chat.py --game offscreen --port 7777      # the real game, opened through the launcher
   uv run python examples/llm_chat.py --game offscreen --emergency      # ... and player_0 presses the emergency button at the start, so everyone talks in a meeting
 
-Every player is a scripted `SmartBot` (it stands in for your policy: movement, tasks, votes). The chat is written by the model:
+Every player is a scripted `PlayerBot` (it stands in for your policy: movement, tasks, votes). The chat is written by the model:
 - the agents in `--agents` speak through `LLMChatParallelWrapper` (the way to give an RL agent a voice);
-- with the real game, the other bots use `SmartBot(chat="llm")` and speak in meetings when their level decides to talk.
+- with the real game, the other bots use `PlayerBot(chat="llm")` and speak in meetings.
 The fake mod has no meetings and its chat is always open, so there every agent speaks through the wrapper, a few times, one after another.
 The model only gets what each player can know (see the documentation, "LLM chat"). Install Ollama and pull a model first: `ollama pull qwen2.5:3b`.
 """
@@ -18,8 +18,8 @@ import statistics
 import time
 
 from amongus_rl import amongus_v1, protocol
-from amongus_rl.botapi import LEVELS, SmartBot
 from amongus_rl.llm import BACKENDS, DEFAULT_MODEL, LLMChat, LLMChatParallelWrapper
+from amongus_rl.playerbot import LEVELS, PlayerBot
 
 
 def main() -> None:
@@ -36,7 +36,7 @@ def main() -> None:
     ap.add_argument("--players", type=int, default=None, help="default: 6 on the fake mod, 7 on the real game")
     ap.add_argument("--steps", type=int, default=600, help="steps to play at most")
     ap.add_argument("--pace", type=float, default=None, help="seconds between steps (default: 1/6 on the fake mod, like the game's 6 steps per second; 0 on the real game)")
-    ap.add_argument("--level", choices=list(LEVELS), default="medium", help="the bots' level")
+    ap.add_argument("--level", choices=list(LEVELS), default="normal", help="the bots' level")
     ap.add_argument("--time-scale", type=float, default=1.0, help="real game speed")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--emergency", action="store_true", help="real game: player_0 (who starts next to the Cafeteria's emergency button) presses it at the start, so a meeting is called "
@@ -74,7 +74,7 @@ def main() -> None:
     if fake:
         for k, a in enumerate(agents):
             env_llm.speakers[a].delay_steps = 6 + 15 * k
-    bots = {a: SmartBot(env.layout, seed=args.seed * 100 + i, skill=args.level, index=i, **({} if fake or a in agents else {"chat": "llm", "llm": llm, "llm_options": options}))
+    bots = {a: PlayerBot(env.layout, seed=args.seed * 100 + i, skill=args.level, index=i, **({} if fake or a in agents else {"chat": "llm", "llm": llm, "llm_options": options}))
             for i, a in enumerate(env.possible_agents)}
 
     try:

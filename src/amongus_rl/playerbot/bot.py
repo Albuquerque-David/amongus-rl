@@ -26,12 +26,25 @@ class PlayerBot(Bot):
     """Plays both roles. `skill` = "easy", "normal" or "hard" (or a `Level`). `kills=False` and `sabotages=False` make a peaceful impostor, which only pretends to do tasks.
     `engineers=True` tells it that the room has the Engineer role (a room option every player sees): then a player using a vent is a hint and not proof.
 
+    `chat="llm"` with `llm=LLMChat(...)` (see `amongus_rl.llm`): when it is its turn to speak in a meeting, a language model writes the message from what this player observed, instead of
+    the bot's fixed lines; `llm_options` go to its `LLMSpeaker` (e.g. `wait_for_response=True`). Everything else, its vote included, is unchanged.
+
     It needs the map (`bind(geometry=..., map_size=...)`) to walk anywhere; without it, it still reports, talks and votes."""
 
     league = "observation"
 
-    def __init__(self, layout: Layout, seed: int | None = None, skill: Level | str = "normal", index: int = 0, kills: bool = True, sabotages: bool = True, engineers: bool = False):
+    def __init__(self, layout: Layout, seed: int | None = None, skill: Level | str = "normal", index: int = 0, kills: bool = True, sabotages: bool = True, engineers: bool = False,
+                 chat: str = "template", llm: Any = None, llm_options: dict[str, Any] | None = None):
+        if chat not in ("template", "llm"):
+            raise ValueError("chat must be 'template' or 'llm'")
+        if chat == "llm" and llm is None:
+            raise ValueError("chat='llm' needs llm=LLMChat(...) (amongus_rl.llm)")
         super().__init__(layout, seed)
+        self.chat_mode, self.speaker = chat, None
+        if chat == "llm":
+            from ..llm import LLMSpeaker
+
+            self.speaker = LLMSpeaker(llm, layout, index, **dict(llm_options or {}, auto=False))
         self.level = get_level(skill)
         self.index, self.kills, self.sabotages, self.engineers = index, kills, sabotages, engineers
         self.geometry: Any = None
@@ -49,6 +62,8 @@ class PlayerBot(Bot):
 
     def reset(self) -> None:
         super().reset()
+        if self.speaker is not None:
+            self.speaker.reset()
         self._start()
 
     def _start(self) -> None:
@@ -106,6 +121,8 @@ class PlayerBot(Bot):
         self._step += 1
         p = self.perceive(obs, info, self._step, self.index)
         a = Act(self.spec)
+        if self.speaker is not None:
+            self.speaker.observe(obs, info)     # the chat it read and its own memory, for the model
         in_meeting = p.phase == "meeting" or (p.meeting is not None and p.meeting.active)
         if not in_meeting and self.meeting.active:
             self.meeting.end(p)
@@ -117,7 +134,8 @@ class PlayerBot(Bot):
             self._play(p, a)
         elif p.phase == "playing" and p.can("report") and not p.is_impostor:
             a.press("report")
-        return a.build()
+        out = a.build()
+        return out if self.speaker is None else dict(out, chat=self.speaker.take())   # the model's reply when it is ready, "" otherwise
 
     def _new_round(self, p: Percept) -> None:
         self.memory.new_round(p.step)
