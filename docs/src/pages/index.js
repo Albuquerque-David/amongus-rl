@@ -51,7 +51,7 @@ const FEATURES = [
   },
   {
     title: 'Bots and several copies',
-    text: 'Scripted bots with five difficulty levels fill the other seats. Run the game in a window, off-screen or with no graphics, and several copies at once on Linux.',
+    text: 'Scripted bots that play both roles, at three levels, fill the other seats. Run the game in a window, off-screen or with no graphics, and several copies at once on Linux.',
     to: '/running/multiple-copies',
     link: 'Several copies',
   },

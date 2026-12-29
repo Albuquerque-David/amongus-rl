@@ -29,7 +29,7 @@ Then run the example on the fake mod, with no game needed:
 uv run python examples/llm_chat.py
 ```
 
-It plays a match with scripted bots and prints the chat. The main options are `--model`, `--backend`, `--base-url`, `--timeout`, `--wait-for-response`, `--agents`, and
+It plays a match with scripted bots and prints the chat. The main options are `--level` (the bots' level: `easy`, `normal` or `hard`), `--model`, `--backend`, `--base-url`, `--timeout`, `--wait-for-response`, `--agents`, and
 `--game window|small|offscreen|headless --port` to use the real game; `--help` lists them all.
 
 ## Give an RL agent a voice
@@ -58,21 +58,23 @@ observations, infos = penv.reset(seed=0)
 
 ## Let a scripted bot talk
 
-`SmartBot` speaks with fixed lines by default. With `chat="llm"`, the model writes its message instead. The bot still decides when to speak: once per meeting, with its
-level's `talk` probability.
+`PlayerBot` speaks with [fixed lines](../bots/bots.md#what-it-says) by default. With `chat="llm"`, the model writes the message instead, when it is the bot's turn to speak in a
+meeting: once per meeting, unless you raise `max_messages`. The bot still decides everything else, its vote included, so what the model says and how the bot votes may differ.
 
 ```python
 from amongus_rl import amongus_v1
-from amongus_rl.botapi import SmartBot, make_bot
+from amongus_rl.botapi import make_bot
 from amongus_rl.llm import LLMChat
+from amongus_rl.playerbot import PlayerBot
 
 env = amongus_v1.parallel_env(num_players=5)
 llm = LLMChat()
-bot = SmartBot(env.layout, seed=0, skill="hard", index=3, chat="llm", llm=llm, llm_options={"wait_for_response": True})
-bot = make_bot("smart:hard", env.layout, index=3, chat="llm", llm=llm)      # the same through the registry
+bot = PlayerBot(env.layout, seed=0, skill="hard", index=3, chat="llm", llm=llm, llm_options={"wait_for_response": True})
+bot = make_bot("player:hard", env.layout, index=3, chat="llm", llm=llm)      # the same through the registry
 ```
 
-Pass `info` to `bot.act(obs, info)`: it carries the chat the bot has read and the players' names. One `LLMChat` can serve every bot and agent at once.
+Pass `info` to `bot.act(obs, info)`: it carries the chat the bot has read and the players' names. The other bots read the model's messages too: they
+understand accusations and sightings written in plain words. One `LLMChat` can serve every bot and agent at once.
 
 ## What the model sees
 

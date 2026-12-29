@@ -23,12 +23,12 @@ from amongus_rl.botapi import make_bot
 
 env = amongus_v1.parallel_env(num_players=5, max_cycles=300, debug=True, intermediate_rewards={"task_done": 0.1})   # the fake mod
 obs, infos = env.reset(seed=0)
-bots = {a: make_bot("smart:hard", env.layout, seed=i, index=i) for i, a in enumerate(env.possible_agents)}
+bots = {a: make_bot("rule", env.layout, seed=i) for i, a in enumerate(env.possible_agents)}
 while env.agents:
     actions = {a: bots[a].act(obs[a], infos.get(a)) for a in env.agents}
     obs, rewards, terminations, truncations, infos = env.step(actions)
 print(infos["player_0"]["debug"])   # e.g. {'reward_terms': {'outcome': -1.0, 'task_done': 0.2}, 'reward_deferred': {}, 'reward_released': {'task_done': 0.2}, 'reward_pending': {}, 'issues': []}
-print(env.debug_report())           # e.g. {'steps_checked': 139, 'ok': True, 'problems': {}, 'first_examples': {}, 'checks': 33}
+print(env.debug_report())           # e.g. {'steps_checked': 19, 'ok': True, 'problems': {}, 'first_examples': {}, 'checks': 36}
 env.close()
 ```
 
@@ -121,7 +121,7 @@ Runs a match with scripted bots under the debug mode and prints one agent's obse
 uv run python scripts/inspect_env.py --game fake --steps 120                      # the fake mod, no game needed
 uv run python scripts/inspect_env.py --game fake --strict                         # stop at the first problem
 uv run python scripts/inspect_env.py --game real --mode headless --steps 400      # the real game (opened and closed by the script)
-uv run python scripts/inspect_env.py --game real --bot smart:hard --agent player_2 --every 5 --jsonl measurements/inspect.jsonl
+uv run python scripts/inspect_env.py --game real --bot player:hard --agent player_2 --every 5 --jsonl measurements/inspect.jsonl
 ```
 
 Each line is one step of one agent: tick, phase, role, alive or dead, position, tasks left, who it sees (relative position; `*` marks a dead player), the valid buttons,
@@ -134,7 +134,7 @@ were checked and each kind of problem with its first example and its meaning. Th
 | `--mode` | `headless` | real game: `window`, `small`, `headless` or `offscreen` (see [Execution modes](../running/execution-modes.md)) |
 | `--steps` | 200 | steps to run (a new episode starts when one ends) |
 | `--agent` | `player_0` | whose observation to print |
-| `--bot` | `rule` | who plays every player: `rule`, `task` or `smart:<level>` (`task` and `smart` walk the map only with the real game) |
+| `--bot` | `rule` | who plays every player: `rule` or `player:<level>` (`player` walks only with the real game) |
 | `--every` | 1 | print one step out of N (steps with problems are always printed) |
 | `--assist` | `assisted` | real game: `human`, `assisted` or `instant` (the bots do not use the mouse, so with `human` they do little) |
 | `--speed` | 8.0 | real game: game speed |
@@ -151,8 +151,8 @@ were checked and each kind of problem with its first example and its meaning. Th
 the game screen next to the decoded observation:
 
 ```bash
-uv run --extra viz python scripts/audit_observation.py --bot smart:hard --steps 600 --every 20     # offscreen game, no window
-uv run --extra viz python scripts/audit_observation.py --mode window --bot task --every 10 --out measurements/audit/mine
+uv run --extra viz python scripts/audit_observation.py --bot player:hard --steps 600 --every 20     # offscreen game, no window
+uv run --extra viz python scripts/audit_observation.py --mode window --bot player --every 10 --out measurements/audit/mine
 ```
 
 It writes, by default under `measurements/audit/<date>-<time>/`:
@@ -173,7 +173,7 @@ A step is captured every `--every` steps and whenever something happens (phase c
 | Flag | Default | What it does |
 |---|---|---|
 | `--mode` | `offscreen` | `window`, `small` or `offscreen` (`headless` has no image to capture) |
-| `--bot` | `smart:hard` | who plays every player: `task`, `rule` or `smart:<level>` |
+| `--bot` | `player:hard` | who plays every player: `rule` or `player:<level>` |
 | `--steps` | 600 | steps to run |
 | `--every` | 20 | capture one step out of N (events are captured as well) |
 | `--max-captures` | 120 | at most this many screens |
@@ -193,7 +193,7 @@ words), the action mask, the reward, the termination and truncation flags, the `
 ```bash
 uv run --extra viz python scripts/show_step.py --game fake                   # the fake mod, no game needed
 uv run --extra viz python scripts/show_step.py --game real --steps 150       # the real game, offscreen, so `pixels` holds the screen
-uv run --extra viz python scripts/show_step.py --game real --agent player_2 --bot smart:hard
+uv run --extra viz python scripts/show_step.py --game real --agent player_2 --bot player:hard
 ```
 
 It saves under `measurements/step/`: `pixels.png` and `pixels_x4.png` (the `pixels` image, native size and enlarged), `step.npz` (the raw arrays, for `numpy.load`) and
@@ -204,7 +204,7 @@ It saves under `measurements/step/`: `pixels.png` and `pixels_x4.png` (the `pixe
 | `--game` | `fake` | `fake` (5 players) or `real` (7 players on The Skeld, `assisted` level, speed 4) |
 | `--mode` | `offscreen` | real game: `window`, `small` or `offscreen` (a mode with graphics, for `pixels`) |
 | `--agent` | `player_0` | whose step to show |
-| `--bot` | `smart:medium` | who plays every player: `rule`, `task` or `smart:<level>` |
+| `--bot` | `player:normal` | who plays every player: `rule` or `player:<level>` (`player` walks only with the real game) |
 | `--steps` | 120 | how long to play before looking at a step |
 | `--pixels` | `72,128` | the `pixels` size as height,width |
 | `--port` | 7777 | the mod's port |

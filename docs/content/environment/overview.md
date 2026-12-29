@@ -8,7 +8,7 @@ lifecycle, the full state and player names. What each agent observes is in [Obse
 | Function | Returns | Use it for |
 |---|---|---|
 | `amongus_v1.parallel_env(**kwargs)` | `AmongUsParallelEnv`, a [PettingZoo](https://pettingzoo.farama.org) `ParallelEnv` | multi-agent RL: every player is an agent and all act at the same time |
-| `amongus_v1.single_agent_env(agent="player_0", bot="rule", **kwargs)` | `SingleAgentEnv`, a [Gymnasium](https://gymnasium.farama.org) `Env` | single-agent RL: you control one player, scripted bots play the others |
+| `amongus_v1.single_agent_env(agent="player_0", bot="rule", bot_options=None, **kwargs)` | `SingleAgentEnv`, a [Gymnasium](https://gymnasium.farama.org) `Env` | single-agent RL: you control one player, scripted bots play the others |
 
 Both take the same keyword arguments (below). Without `mod_address` they start the **fake mod**, a toy game that runs in-process and needs nothing installed
 (it is not Among Us); with `mod_address` they drive the real game through the mod.
@@ -51,7 +51,7 @@ The environment's name is `amongus_v1` (`env.metadata["name"]`). A change to the
 | `mod_address` | `None` | `(host, port)` of the mod, e.g. `("127.0.0.1", 7777)`. `None` starts the fake mod |
 | `auto_start` | `False` | real game: `reset()` creates a Local room, adds the dummy players, starts the match and waits for its introduction to end. With `False`, `reset()` uses the match already running in the game |
 | `start_settle` | `3.0` | seconds to wait between the steps of the automatic start |
-| `map_name` | `None` | the map geometry to load, e.g. `"Skeld"`. Needed by `map` with the real game; also used by the monitor and by the single-agent `task` bots. With the real game it is also the room's map: when the environment creates the match, it sets that map as the host option in the lobby (an already running match keeps its own). See [Map and navigation](map-and-navigation.md) |
+| `map_name` | `None` | the map geometry to load, e.g. `"Skeld"`. Needed by `map` with the real game; also used by the monitor and by the single-agent `player` bots. With the real game it is also the room's map: when the environment creates the match, it sets that map as the host option in the lobby (an already running match keeps its own). See [Map and navigation](map-and-navigation.md) |
 | `map_view` | `None` | the `map` window as `(cells per side, cell side in game units)`. `None` or `True` = `(32, 0.5)`; `False` turns off `map`, `minimap` and `ship` |
 | `ship_view` | `None` | `None` (off), `"centered"` or `"fixed"`: adds the `ship` observation, the whole ship always on with your pending task consoles. Any other value raises `ValueError`, and so does a `ship_view` with `map_view=False`. See [The ship observation](map-and-navigation.md#the-ship-observation) |
 | `extra_obs` | `()` | optional observation keys: `"vitals"` (what your own vitals show while open: the Scientist) and `"pet"` (whether you wear a pet and are petting it). Any other name raises `ValueError`. See [Optional keys](observation.md#optional-keys-extra_obs) |
@@ -73,7 +73,8 @@ The environment's name is `amongus_v1` (`env.metadata["name"]`). A change to the
 | Parameter | Default | What it does |
 |---|---|---|
 | `agent` | `"player_0"` | the player you control |
-| `bot` | `"rule"` | the scripted bot that plays every other player: `"random"`, `"rule"` or `"task"` (walks to its tasks when the geometry of `map_name` exists; otherwise it plays like `"rule"`). See [Bots](../bots/bots.md) |
+| `bot` | `"rule"` | the scripted bot that plays every other player: `"random"`, `"rule"`, `"player:<level>"` or any registered bot. See [Bots](../bots/bots.md) |
+| `bot_options` | `None` | a dict of constructor arguments given to each of those bots |
 
 ## What step() returns
 
@@ -165,9 +166,11 @@ env.close()
 ```
 
 - `env.observation_space` and `env.action_space` are the controlled player's; `reset()` and `step()` return only its observation, reward and info.
-- The bots are re-seeded from the `reset()` seed. With the `"task"` bot and a geometry file for `map_name`, they walk to their tasks.
+- `bot` is any registered bot, with its level: on the real game, `bot="player:normal"` plays a whole match in both roles (it needs a geometry file for `map_name`, and the
+  `assisted` level). `bot_options` is a dict given to each bot, such as `{"kills": False, "sabotages": False}` for peaceful players. See [Bots](../bots/bots.md).
+- The bots are re-seeded from the `reset()` seed.
 - `env.env` is the underlying parallel environment; `env.progress()`, `env.render()` and `env.close()` pass through to it.
-- It passes Gymnasium's `check_env`. For the levelled bots (`make_bot("smart:hard", ...)`), drive the parallel environment yourself: see [Bots](../bots/bots.md).
+- It passes Gymnasium's `check_env`. To give each player a different bot, drive the parallel environment yourself: see [Using bots in a match](../bots/bots.md#using-bots-in-a-match).
 
 ## Player names
 

@@ -50,7 +50,7 @@ Details in [Architecture](project/architecture.md).
   and, optionally, the screen pixels. No privileged information.
 - **Runs your way.** In a window, in a small window, off-screen or with no graphics at all, several copies at once on Linux, and a **fake mod** to develop
   without the game.
-- **Bots and metrics.** Scripted bots with five difficulty levels, and metrics in the formats of Gymnasium, Stable-Baselines3, TensorBoard and Weights & Biases.
+- **Bots and metrics.** Scripted bots that play both roles at three levels, and metrics in the formats of Gymnasium, Stable-Baselines3, TensorBoard and Weights & Biases.
 - **Self-checking.** A debug mode that cross-checks every observation, state and reward before you train.
 - **Training examples.** The main one is PPO with Stable-Baselines3 on the real game: one crewmate learns to do its tasks, with or without learning helpers;
   optional memory (LSTM). Short [examples](training/examples.md) show other algorithms: PPO and DQN in plain PyTorch, A2C and DQN with Stable-Baselines3, and
