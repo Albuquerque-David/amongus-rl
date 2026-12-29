@@ -11,7 +11,7 @@ a builder (`Act`). It does not need to know the layout of the observation vector
 
 Two leagues (`league`): **"observation"** (only uses what the agent's observation brings and the map floor plan, which a player knows; the fair league, valid for the Turing test) and **"privileged"** (reads the
 full state; serves as a teacher or baseline). **Difficulty levels** (`Skill`, `LEVELS`) control reaction delay, mistakes, memory, use of evidence when voting, chat and sabotage.
-Registry: `register_bot`, `make_bot("smart:hard", ...)`. Never use third-party bots against official servers.
+Registry: `register_bot`, `make_bot("player:hard", ...)`. Never use third-party bots against official servers.
 """
 
 from __future__ import annotations
@@ -289,9 +289,6 @@ LEVELS: dict[str, Skill] = {
     "expert": Skill("expert", 1, 0.0, 3000, 1.00, 0.60, 0.1, 0.015, 1.0, repair_delay=3),
 }
 
-# The task type of the console that repairs each sabotage a crewmate can fix; the map floor plan lists these consoles like any other.
-REPAIR_TASKS = {"lights": "FixLights", "comms": "FixComms", "reactor": "ResetReactor", "oxygen": "RestoreOxy"}
-
 
 # ---------------------------------------------------------------- memory and suspicions
 @dataclass
@@ -308,9 +305,6 @@ class Memory:
     def suspect(self, k: int, w: float) -> None:
         self.suspicion[k] = self.suspicion.get(k, 0.0) + w
 
-
-# What a SmartBot says when it has nothing to report: no sighting, no accusation (the shared `bots.PHRASES` of the random bots include "saw someone in electrical", which would be an invented claim).
-NEUTRAL_PHRASES = ("hi", "where?", "who?", "where was everyone?", "vote skip")
 
 _ACCUSE = re.compile(r"\b(sus|suspicious|saw|near the body|killed|impostor)", re.I)
 _PLAYER = re.compile(r"player_?(\d+)")   # the game's own chat box may drop the underscore ("player4"): read both
@@ -403,9 +397,6 @@ class BotAI(Bot):
         s = self.skill
         if p.phase != "playing":
             return a
-        if getattr(self, "_working", None) is not None or (getattr(self, "_repair_target", None) is not None and p.can("close")):
-            self._held = {"move": 0}                    # busy at a console: neither a late reaction nor a slip makes it wander off in the middle of the task
-            return a
         if s.reaction > 1 and self._held is not None and self._step % s.reaction != 0:
             a = dict(a, move=self._held["move"])
         else:
@@ -413,331 +404,6 @@ class BotAI(Bot):
         if s.error_rate > 0 and self.rng.random() < s.error_rate:
             a = dict(a, move=int(self.rng.integers(0, 9)))
         return a
-
-
-# ---------------------------------------------------------------- bot with judgement (meeting, chat, sabotage)
-class SmartBot(BotAI):
-    """Plays both roles using only what the agent observes ("observation" league).
-
-    Crewmate: goes to its tasks (the list comes from the `tasks` observation, the console position from the map floor plan), reports bodies, and in the meeting votes for whoever has the most suspicion (saw die nearby,
-    was near the body, was accused in the chat and believed) or skips. Impostor: roams, kills when it pays off (`kill_patience`), sometimes sabotages, never reports (it leaves the body for the crew to find), and in the meeting accuses and votes for a crewmate, never a teammate.
-    The level (`Skill`) regulates reaction, mistakes, memory, use of evidence, chat and sabotage.
-
-    `chat="template"` (default): it speaks with its fixed lines. `chat="llm"` with `llm=LLMChat(...)` (see `amongus_rl.llm`): when it decides to speak in a meeting (the level's `talk`), a
-    language model writes the message from what this player observed; `llm_options` go to its `LLMSpeaker` (e.g. `wait_for_response=True`). Everything else is unchanged."""
-
-    def __init__(self, layout: Layout, seed: int | None = None, skill: Skill | str = "medium", index: int = 0, chat: str = "template", llm: Any = None,
-                 llm_options: dict[str, Any] | None = None):
-        if chat not in ("template", "llm"):
-            raise ValueError("chat must be 'template' or 'llm'")
-        if chat == "llm" and llm is None:
-            raise ValueError("chat='llm' needs llm=LLMChat(...) (amongus_rl.llm)")
-        super().__init__(layout, seed=seed, skill=skill, index=index)
-        self.chat_mode = chat
-        self.speaker = None
-        if chat == "llm":
-            from .llm import LLMSpeaker
-
-            self.speaker = LLMSpeaker(llm, layout, index, **dict(llm_options or {}, auto=False))
-
-    def reset(self) -> None:
-        super().reset()
-        if getattr(self, "speaker", None) is not None:
-            self.speaker.reset()
-
-    def act(self, obs: dict[str, np.ndarray], info: dict[str, Any] | None = None) -> dict[str, Any]:
-        if self.speaker is None:
-            return super().act(obs, info)
-        self.speaker.observe(obs, info)     # the chat it read and its own memory, for the model
-        out = super().act(obs, info)
-        return dict(out, chat=self.speaker.take())   # the model owns the chat: its reply when ready, "" otherwise
-
-    def on_start(self) -> None:
-        self._task_nav = None
-        self._task = None
-        self._roam_nav = None
-        self._said = False
-        self._llm_due = False      # chat="llm": it decided to speak in this meeting and the request has not started yet
-        self._voted = False
-        self._cool: dict[tuple[str, str], int] = {}
-        self._working: dict[str, Any] | None = None   # the task it pressed `use` for and is now doing at the console (it must stay put until it advances)
-        self._repair_since: int | None = None       # step at which the sabotage in progress was first seen
-        self._repair_target: tuple[tuple[float, float], float] | None = None   # (console position, usable distance) of the repair it is going to
-        self._repair_nav = None
-
-    # ---- decision
-    def on_step(self, p: Percept) -> Act:
-        a = Act(self.spec)
-        if p.phase == "meeting" or (p.meeting is not None and p.meeting.active):
-            self._working = None                       # a meeting cancels what was being done
-            return self._meeting(p, a)
-        self._said = self._voted = self._llm_due = False
-        if p.phase != "playing":
-            return a
-        if p.can("close") and self._task is None and self._repair_target is None:
-            a.press("close")
-        if p.can("report") and not p.is_impostor:   # an impostor never reports (not even its own kill): the crew has to find the body
-            a.press("report")
-        if p.is_impostor:
-            return self._impostor(p, a)
-        fixing = self._repair(p, a)
-        if fixing is not None:
-            return fixing
-        return self._crew(p, a)
-
-    # ---- meeting
-    def _suspects(self, p: Percept) -> list[tuple[float, int]]:
-        m = p.meeting
-        out = []
-        for k in range(self.layout.num_players):
-            if k == self.index or (m is not None and m.dead[k]):
-                continue
-            if p.is_impostor and self._is_teammate(p, k):
-                continue
-            out.append((self.memory.suspicion.get(k, 0.0), k))
-        return sorted(out, reverse=True)
-
-    @staticmethod
-    def _is_teammate(p: Percept, k: int) -> bool:
-        return any(o.index == k and o.teammate for o in p.others)
-
-    def _claim(self, p: Percept, suspects: list[tuple[float, int]]) -> str | None:
-        """What a crewmate may honestly say about a suspect: "saw X near the body" only for someone IT saw next to a death; otherwise, if someone else accused X, it repeats that as an opinion
-        ("I think X is suspicious"); with neither, nothing (it says a neutral phrase). Suspicion alone (for example the small weight given to whoever reported the body) is never worded as a sighting."""
-        mem = self.memory
-        for score, k in suspects:
-            if score > 0 and k in mem.seen_near:
-                return f"saw {p.name_of(k)} near the body"
-        for score, k in suspects:
-            if score > 0 and k in mem.accused:
-                return f"I think {p.name_of(k)} is suspicious"
-        return None
-
-    def _meeting(self, p: Percept, a: Act) -> Act:
-        m = p.meeting
-        if m is not None and m.reporter >= 0 and m.reporter != self.index and not p.is_impostor:
-            self.memory.suspect(m.reporter, 0.3)   # whoever reports may also be the killer clearing themselves; small weight
-        suspects = self._suspects(p)
-        s = self.skill
-        speaker = getattr(self, "speaker", None)
-        if speaker is not None and self._llm_due and speaker.request():
-            self._llm_due = False                 # it had decided to speak and the speaker's rules (e.g. `delay_steps`) now allow the request
-        if p.can_chat and not self._said and self.rng.random() < s.talk:
-            self._said = True
-            if speaker is not None:
-                self._llm_due = not speaker.request()   # the model writes the message (it arrives in this step or a later one, see `LLMSpeaker`)
-            elif p.is_impostor and suspects:
-                tgt = suspects[int(self.rng.integers(0, len(suspects)))][1]
-                a.say(f"I think {p.name_of(tgt)} is suspicious")
-            else:
-                a.say(self._claim(p, suspects) or str(self.rng.choice(NEUTRAL_PHRASES)))
-        voting = m is None or m.state in ("voting", "discussion", "none")
-        if voting and not self._voted and any(p.can_target(k) for k in range(self.layout.num_players)):
-            choice: int | None = None
-            if p.is_impostor:  # impostor: votes for the most accused crewmate (follows the majority), otherwise draws a non-teammate
-                pool = [k for _, k in suspects if p.can_target(k)]
-                if pool and self.rng.random() < 0.8:
-                    choice = pool[0] if self.memory.suspicion.get(pool[0], 0.0) > 0 else pool[int(self.rng.integers(0, len(pool)))]
-            elif suspects and self.rng.random() < s.evidence and suspects[0][0] >= 1.0 and p.can_target(suspects[0][1]):
-                choice = suspects[0][1]
-            a.vote(choice if (choice is None or p.can_target(choice)) else None)
-            self._voted = True
-        return a
-
-    # ---- repairing sabotages
-    _AT_CONSOLE = 1.6      # a player this close to a console counts as being at it
-
-    def _repair(self, p: Percept, a: Act) -> Act | None:
-        """A living crewmate goes and repairs the sabotage in progress (lights, communications, reactor, oxygen) once its reaction time (`Skill.repair_delay`) has passed: it walks to the repair console
-        (from the map floor plan, like its tasks), presses `use` and stays there while the repair runs. The reactor and oxygen have two consoles and need both covered: a crewmate heads for the nearer one
-        (its own player number breaks ties) and changes to the other as soon as it SEES someone already at its console, the way people sort it out. Returns the action, or None when there is nothing to
-        repair (or it is not time yet) and the bot carries on with its tasks."""
-        sab = p.sabotage
-        if p.is_impostor or not p.alive or self.geometry is None or not sab["active"] or sab["kind"] not in REPAIR_TASKS:
-            self._repair_since = self._repair_target = self._repair_nav = None
-            return None
-        if self._repair_since is None:
-            self._repair_since = self._step
-        if self._step - self._repair_since < self.skill.repair_delay:
-            return None
-        consoles = self._repair_consoles(sab["kind"])
-        if not consoles:
-            return None
-        self._working = None                                # a repair takes over from the task
-        if self._repair_target is None or self._repair_taken(p, consoles):
-            self._pick_repair(p, consoles)
-            if self._repair_target is None:
-                return None
-        (cx, cy), usable = self._repair_target
-        if p.can("use") and ((cx - p.pos[0]) ** 2 + (cy - p.pos[1]) ** 2) ** 0.5 <= usable + 0.3:
-            return a.press("use")
-        if p.can("close"):                                  # the repair minigame is open (or the dummy is busy at the console): stay put until it is over
-            return a
-        move, arrived = self._repair_nav.step(p.pos)
-        if self._repair_nav.failed:
-            self._repair_target = self._repair_nav = None
-            return None
-        return a if arrived else a.move(move)
-
-    def _repair_consoles(self, kind: str) -> list[tuple[float, float]]:
-        cs = sorted((c for c in self.geometry.meta.get("consoles", []) if REPAIR_TASKS[kind] in (c.get("task_types") or [])), key=lambda c: (c.get("id", 0), tuple(c["pos"])))
-        return [(float(c["pos"][0]), float(c["pos"][1])) for c in cs]
-
-    def _at(self, p: Percept, console: tuple[float, float]) -> list[int]:
-        """Players this bot can see standing at the console (it counts itself as at it when it is)."""
-        near = [o.index for o in p.others if o.visible and o.alive and not o.teammate
-                and ((p.pos[0] + o.dx - console[0]) ** 2 + (p.pos[1] + o.dy - console[1]) ** 2) ** 0.5 <= self._AT_CONSOLE]
-        if ((p.pos[0] - console[0]) ** 2 + (p.pos[1] - console[1]) ** 2) ** 0.5 <= self._AT_CONSOLE:
-            near.append(self.index)
-        return near
-
-    def _is_taken(self, p: Percept, console: tuple[float, float]) -> bool:
-        """Someone else is at this console and it is not this bot's to keep (at a console shared by two, the lower player number stays)."""
-        at = self._at(p, console)
-        others_at = [i for i in at if i != self.index]
-        return bool(others_at) and not (self.index in at and self.index < min(others_at))
-
-    def _repair_taken(self, p: Percept, consoles: list[tuple[float, float]]) -> bool:
-        """The console this bot is heading for is taken and the other one is free: time to change."""
-        if len(consoles) < 2 or self._repair_target is None:
-            return False
-        mine = self._repair_target[0]
-        return self._is_taken(p, mine) and any(not self._at_others(p, c) for c in consoles if c != mine)
-
-    def _at_others(self, p: Percept, console: tuple[float, float]) -> list[int]:
-        """The other players this bot can see standing at the console."""
-        return [i for i in self._at(p, console) if i != self.index]
-
-    def _pick_repair(self, p: Percept, consoles: list[tuple[float, float]]) -> None:
-        """Chooses the repair console to head for (the nearer one, its own player number breaking ties, avoiding a taken one) and plans the path to it."""
-        from .mapgeo import Navigator
-
-        def cost(c: tuple[float, float], k: int) -> float:
-            d = ((c[0] - p.pos[0]) ** 2 + (c[1] - p.pos[1]) ** 2) ** 0.5
-            return d * (1.0 if k == self.index % len(consoles) else 1.25) + (1000.0 if len(consoles) > 1 and self._is_taken(p, c) else 0.0)
-
-        previous = self._repair_target[0] if self._repair_target else None
-        order = sorted(range(len(consoles)), key=lambda k: cost(consoles[k], k))
-        if previous is not None and len(order) > 1 and consoles[order[0]] == previous:    # it was told to change: take the other one
-            order = order[1:] + order[:1]
-        for k in order:
-            loc = consoles[k]
-            path, radius, rules = self.geometry.path_to_console(p.pos, loc)
-            if path is None:
-                continue
-            nav = Navigator(self.geometry)
-            nav.set_goal(loc, radius, need_los=rules["check_walls"], y_below=rules["pos"][1] - 0.1 if rules["only_from_below"] else None)
-            self._repair_target, self._repair_nav = (loc, rules["usable_distance"]), nav
-            return
-
-    # ---- crewmate
-    WORK_TIMEOUT = 180     # steps (30 s of game time) it waits for a task to advance before giving up on it; the longest assisted task takes 12 s
-
-    def _crew(self, p: Percept, a: Act) -> Act:
-        working = self._working_on_task(p, a)
-        if working is not None:
-            return working
-        pending = p.pending_tasks
-        if self._task is not None and not any(t.type == self._task[0] and t.room == self._task[1] and not t.done for t in p.tasks):
-            self._task = self._task_nav = None            # the task was completed (or changed step)
-        if self._task is None and pending and self.geometry is not None:
-            self._pick(p, pending)
-        if self._task is not None and self._task_nav is not None:
-            goal = self._task[2]
-            dist = ((goal[0] - p.pos[0]) ** 2 + (goal[1] - p.pos[1]) ** 2) ** 0.5
-            if p.can("use") and dist <= self._task[3] + 0.3:
-                view = next((t for t in p.tasks if t.type == self._task[0] and t.room == self._task[1]), None)
-                self._working = {"type": self._task[0], "room": self._task[1], "since": self._step, "progress": view.progress if view else 0.0, "tries": 0}
-                return a.press("use")
-            move, arrived = self._task_nav.step(p.pos)
-            if self._task_nav.failed or (arrived and not p.can("use")):
-                self._cool[(self._task[0], self._task[1])] = self._step + 300
-                self._task = self._task_nav = None
-                return a
-            return a.move(move)
-        return a.move(self._roam(p))
-
-    def _working_on_task(self, p: Percept, a: Act) -> Act | None:
-        """After pressing `use` the minigame opens (or the dummy starts working) and `use` stops being offered: that is NOT "arrived but cannot use". The bot stays at the console until the task
-        advances, retries the press if it did not take, and gives up after `WORK_TIMEOUT` steps. Returns the action, or None when it is not working on anything."""
-        w = self._working
-        if w is None:
-            return None
-        view = next((t for t in p.tasks if t.type == w["type"] and t.room == w["room"]), None)
-        if view is None or view.done or view.progress > w["progress"] + 1e-6:   # done, or moved on to its next step
-            self._working = self._task = self._task_nav = None
-            return None
-        waited = self._step - w["since"]
-        if waited > self.WORK_TIMEOUT:
-            self._cool[(w["type"], w["room"])] = self._step + 300
-            self._working = self._task = self._task_nav = None
-            return None
-        if p.can("use") and not p.can("close") and waited >= 3 and waited % 6 == 3 and w["tries"] < 3:   # the press did not take: again
-            w["tries"] += 1
-            return a.press("use")
-        return a                                              # stands still while the task runs
-
-    def _pick(self, p: Percept, pending: list[TaskView]) -> None:
-        """Picks the pending task whose console (from the map floor plan) is nearest in a straight line and plans the path to it."""
-        from .mapgeo import Navigator
-
-        best = None
-        for t in pending:
-            if self._cool.get((t.type, t.room), -1) > self._step:
-                continue
-            for c in self.geometry.meta.get("consoles", []):
-                if t.type in (c.get("task_types") or []) and c.get("room") == t.room:
-                    d = (c["pos"][0] - p.pos[0]) ** 2 + (c["pos"][1] - p.pos[1]) ** 2
-                    if best is None or d < best[0]:
-                        best = (d, t, tuple(c["pos"]))
-        if best is None:
-            return
-        _, t, loc = best
-        path, radius, rules = self.geometry.path_to_console(p.pos, loc)
-        if path is None:
-            self._cool[(t.type, t.room)] = self._step + 300
-            return
-        nav = Navigator(self.geometry)
-        nav.set_goal(loc, radius, need_los=rules["check_walls"], y_below=rules["pos"][1] - 0.1 if rules["only_from_below"] else None)
-        self._task, self._task_nav = (t.type, t.room, loc, rules["usable_distance"]), nav
-
-    def _roam(self, p: Percept) -> int:
-        """Walks to random reachable points of the map (with no map: random moves now and then)."""
-        if self.geometry is None:
-            return int(self.rng.integers(0, 9)) if self.rng.random() < 0.2 else (self._held or {"move": 0})["move"]
-        from .mapgeo import Navigator
-
-        nav = getattr(self, "_roam_nav", None)
-        if nav is not None:
-            move, arrived = nav.step(p.pos)
-            if not arrived and not nav.failed:
-                return move
-        js, is_ = self.geometry.reach_cells()
-        k = int(self.rng.integers(0, len(js)))
-        nav = Navigator(self.geometry)
-        nav.set_goal(self.geometry.world(int(js[k]), int(is_[k])), 0.5)
-        self._roam_nav = nav
-        return nav.step(p.pos)[0]
-
-    # ---- impostor
-    def _impostor(self, p: Percept, a: Act) -> Act:
-        """Kills when it pays off (`kill_patience`), sabotages now and then, closes in on a visible crewmate it cannot kill yet, otherwise roams."""
-        s = self.skill
-        targets = [o for o in p.others if o.visible and o.alive and not o.teammate]
-        if p.can("kill") and targets:
-            alone = len(targets) == 1
-            if alone or self.rng.random() > s.kill_patience:
-                a.press("kill")
-        if self.rng.random() < s.sabotage:
-            for name in ("lights", "comms", "reactor", "oxygen"):
-                if p.can_sabotage(name):
-                    a.sabotage(name)
-                    break
-        if targets and not p.can("kill"):
-            near = min(targets, key=lambda o: o.dist)
-            if near.dist > 1.0:
-                return a.move_towards(near.dx, near.dy)
-        return a.move(self._roam(p))
 
 
 # ---------------------------------------------------------------- registry
@@ -761,7 +427,7 @@ def register_bot(name: str, factory: Callable[..., Bot], league: str = "observat
 
 
 def make_bot(spec: str, layout: Layout, seed: int | None = None, index: int = 0, **kw: Any) -> Bot:
-    """`spec` = `name` or `name:level` (e.g. `smart:hard`). Levels: easy, normal, hard for `player`; beginner, easy, medium, hard, expert for `smart`."""
+    """`spec` = `name` or `name:level` (e.g. `player:hard`). Levels: easy, normal, hard for `player`; beginner, easy, medium, hard, expert (`LEVELS`) for the bots built on `BotAI`."""
     name, _, level = spec.partition(":")
     if name not in BOT_REGISTRY:
         raise KeyError(f"unknown bot {name!r}; registered: {sorted(BOT_REGISTRY)}")
@@ -781,13 +447,11 @@ def _player_bot(*args: Any, **kw: Any) -> Bot:
 
 
 def _register_builtin() -> None:
-    from .bots import RandomBot, RuleBot, TaskBot
+    from .bots import RandomBot, RuleBot
 
     register_bot("random", RandomBot, "observation", "random valid actions (lowest level)")
     register_bot("rule", RuleBot, "observation", "simple walker: uses what it can, the impostor chases and kills")
     register_bot("player", _player_bot, "observation", "plays the normal game in both roles, with memory, meetings and purposeful sabotage; levels easy, normal, hard")
-    register_bot("task", TaskBot, "privileged", "crewmate that walks to the tasks and does them (reads the environment's task list); the impostor kills")
-    register_bot("smart", SmartBot, "observation", "plays both roles from the observation, with meeting, chat and sabotage; levels beginner..expert")
 
 
 _register_builtin()

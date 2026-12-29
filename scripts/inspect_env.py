@@ -2,7 +2,7 @@
 
   uv run python scripts/inspect_env.py --game fake --steps 120                              # toy mod: no game needed
   uv run python scripts/inspect_env.py --game real --mode headless --steps 400              # the real game (opens it and closes it at the end)
-  uv run python scripts/inspect_env.py --game real --bot smart:hard --agent player_2 --every 5 --jsonl run.jsonl
+  uv run python scripts/inspect_env.py --game real --bot player:hard --agent player_2 --every 5 --jsonl run.jsonl
   uv run python scripts/inspect_env.py --game fake --strict                                 # stop at the first problem
 
 Each printed line is one step of one agent: tick, phase, role, position, tasks left, who it sees (relative position), the valid buttons, the reward with its named terms and the problems the
@@ -17,35 +17,26 @@ import time
 
 from amongus_rl import amongus_v1, protocol
 from amongus_rl.assist import AssistConfig
-from amongus_rl.botapi import BotAI, make_bot
-from amongus_rl.bots import RuleBot, TaskBot
+from amongus_rl.botapi import make_bot
 from amongus_rl.debug import CHECKS, DebugViolation
 from amongus_rl.launcher import GameLauncher, LauncherError, port_open, running
 from amongus_rl.layout import SLOT_FIELDS
 
 
 def make_bots(env, spec: str, geometry) -> dict:
-    """One bot per player: `rule` (RuleBot; also what `task` falls back to without the map geometry), `task` (TaskBot: walks the map to its tasks) or any registered
-    bot spec such as `smart:hard`."""
+    """One bot per player: any registered bot spec, such as `rule` or `player:hard` (which needs the map geometry to walk)."""
     bots = {}
     for i, agent in enumerate(env.possible_agents):
-        if spec == "rule" or (spec == "task" and geometry is None):
-            bots[agent] = RuleBot(env.layout, seed=i)
-        elif spec == "task":
-            bot = TaskBot(env.layout, seed=i)
-            bot.bind(geometry, env.map_size, lambda a=agent: env.pending_tasks(a))
-            bots[agent] = bot
-        else:
-            bot = make_bot(spec, env.layout, seed=i, index=i)
-            if geometry is not None:
-                bot.bind(geometry=geometry, map_size=env.map_size)
-            bots[agent] = bot
+        bot = make_bot(spec, env.layout, seed=i, index=i)
+        if geometry is not None and hasattr(bot, "bind"):
+            bot.bind(geometry=geometry, map_size=env.map_size)
+        bots[agent] = bot
     return bots
 
 
 def bot_actions(env, bots: dict, obs: dict, infos: dict) -> dict:
-    """The bots' actions for every agent still playing: a BotAI also reads its new chat messages (`infos`), the simple bots only their observation."""
-    return {a: (bots[a].act(obs[a], infos.get(a)) if isinstance(bots[a], BotAI) else bots[a].act(obs[a])) for a in env.agents}
+    """The bots' actions for every agent still playing (`infos` brings them the new chat messages)."""
+    return {a: bots[a].act(obs[a], infos.get(a)) for a in env.agents}
 
 
 def decode(env, agent: str, obs: dict) -> dict:
@@ -77,7 +68,7 @@ def main() -> None:
     ap.add_argument("--mode", default="headless", choices=["window", "small", "headless", "offscreen"], help="real game: how to run it")
     ap.add_argument("--steps", type=int, default=200)
     ap.add_argument("--agent", default="player_0", help="whose observation to print")
-    ap.add_argument("--bot", default="rule", help="who plays every player: rule, task or smart:<level> (task and smart walk the map with the real game)")
+    ap.add_argument("--bot", default="rule", help="who plays every player: rule or player:<level> (player walks the map, with the real game)")
     ap.add_argument("--every", type=int, default=1, help="print one step out of N (issues are always printed)")
     ap.add_argument("--assist", default="assisted", choices=["human", "assisted", "instant"], help="real game: interface assistance level (the bots do not use the mouse, so `human` plays little)")
     ap.add_argument("--speed", type=float, default=8.0, help="real game: game speed")

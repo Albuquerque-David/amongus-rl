@@ -12,7 +12,7 @@ from .botapi import BOT_REGISTRY, make_bot
 from .metrics import summarize
 
 
-def evaluate(make_env: Callable[[], Any], crew: str = "smart:medium", impostor: str = "smart:medium", episodes: int = 10, seed: int = 0, geometry: Any = None,
+def evaluate(make_env: Callable[[], Any], crew: str = "player:normal", impostor: str = "player:normal", episodes: int = 10, seed: int = 0, geometry: Any = None,
              overrides: dict[int, str] | None = None) -> dict[str, Any]:
     """Plays `episodes` matches. `crew` and `impostor` are `name` or `name:level`; `overrides` swaps the bot of one player (index) in every match (e.g. the agent under evaluation).
     Returns `{"records": [...], "summary": {...}, "league": "observation"|"privileged", "lineup": {...}}`."""
@@ -29,10 +29,7 @@ def evaluate(make_env: Callable[[], Any], crew: str = "smart:medium", impostor: 
                 privileged |= BOT_REGISTRY[spec.partition(":")[0]].league == "privileged"
                 b = make_bot(spec, env.layout, seed=(seed + ep) * 100 + i, index=i)
                 if hasattr(b, "bind"):
-                    if hasattr(b, "tasks_fn") or spec.startswith("task"):  # privileged bot: receives the environment's task list
-                        b.bind(geometry, env.map_size, lambda a=a: env.pending_tasks(a))
-                    else:
-                        b.bind(geometry=geometry, map_size=env.map_size)
+                    b.bind(geometry=geometry, map_size=env.map_size)
                 b.reset()
                 bots[a] = b
             infos = {a: {} for a in env.possible_agents}

@@ -1,7 +1,7 @@
 """Audit what the agent observes against what the game really shows: saves, for the local player, the game screen and the decoded observation at every step it captures, in one folder to review.
 
-  uv run --extra viz python scripts/audit_observation.py --bot smart:hard --steps 600 --every 20            # offscreen game (GPU, no window); opens it and closes it at the end
-  uv run --extra viz python scripts/audit_observation.py --mode window --bot task --every 10 --out audit   # watch the real window while it records
+  uv run --extra viz python scripts/audit_observation.py --bot player:hard --steps 600 --every 20            # offscreen game (GPU, no window); opens it and closes it at the end
+  uv run --extra viz python scripts/audit_observation.py --mode window --bot player --every 10 --out audit   # watch the real window while it records
   open  <out>/index.html                                                                                    # the review page: each screen next to what the agent was told
 
 What it writes (default `measurements/audit/<time>/`):
@@ -120,7 +120,7 @@ def write_index(out: Path, shots: list[dict]) -> None:
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--mode", default="offscreen", choices=["window", "small", "offscreen"])
-    ap.add_argument("--bot", default="smart:hard", help="who plays every player: task, rule or smart:<level>")
+    ap.add_argument("--bot", default="player:hard", help="who plays every player: rule or player:<level>")
     ap.add_argument("--steps", type=int, default=600)
     ap.add_argument("--every", type=int, default=20, help="capture one step out of N (events are captured as well)")
     ap.add_argument("--max-captures", type=int, default=120)

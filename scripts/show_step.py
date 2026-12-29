@@ -4,7 +4,7 @@
 
   uv run --extra viz python scripts/show_step.py --game fake                         # toy mod: no game needed
   uv run --extra viz python scripts/show_step.py --game real --steps 150             # the real game (offscreen: with the `pixels` image); opens it and closes it at the end
-  uv run --extra viz python scripts/show_step.py --game real --agent player_2 --bot smart:hard
+  uv run --extra viz python scripts/show_step.py --game real --agent player_2 --bot player:hard
 
 It runs the match for `--steps` steps with scripted bots, then prints what the last `step()` returned for `--agent`: every key of its observation (shape, type, range, and the content in words),
 the action mask, the reward, the termination and truncation flags and the `infos`. Everything is also saved under `measurements/step/`:
@@ -41,7 +41,7 @@ def main() -> None:
     ap.add_argument("--game", default="fake", choices=["fake", "real"])
     ap.add_argument("--mode", default="offscreen", choices=["window", "small", "offscreen"], help="real game: how to run it (needs graphics for `pixels`)")
     ap.add_argument("--agent", default="player_0")
-    ap.add_argument("--bot", default="smart:medium", help="who plays every player: rule, task or smart:<level>")
+    ap.add_argument("--bot", default="player:normal", help="who plays every player: rule or player:<level>")
     ap.add_argument("--steps", type=int, default=120, help="how long to play before looking at a step")
     ap.add_argument("--pixels", default="72,128", help="the `pixels` size as HEIGHT,WIDTH")
     ap.add_argument("--port", type=int, default=7777)

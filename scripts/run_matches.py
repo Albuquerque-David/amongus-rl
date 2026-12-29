@@ -1,7 +1,7 @@
 """Runs bot-only matches and summarises the metrics: compare difficulty levels or your own bots.
 
-Without --port it uses the fake mod (fast, no game). With --port it plays in the real game (needs the game at the menu and the map geometry so the bots can walk).
-Usage: uv run python scripts/run_matches.py --crew smart:medium --impostor smart:hard --episodes 20 [--port 7777 --map Skeld] [--out measurements/evaluation/episodes.jsonl]
+Without --port it uses the fake mod (fast, no game; there `player` bots stand still, because it has no map, so the default is `rule`). With --port it plays in the real game (needs the game at the menu and the map geometry so the bots can walk).
+Usage: uv run python scripts/run_matches.py --crew player:normal --impostor player:hard --episodes 20 --port 7777 [--map Skeld] [--out measurements/evaluation/episodes.jsonl]
 """
 
 import argparse
@@ -15,8 +15,8 @@ from amongus_rl.metrics import MetricsLogger
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--crew", default="smart:medium")
-    ap.add_argument("--impostor", default="smart:medium")
+    ap.add_argument("--crew", default=None, help="default: player:normal on the real game, rule on the fake mod")
+    ap.add_argument("--impostor", default=None, help="the same")
     ap.add_argument("--episodes", type=int, default=10)
     ap.add_argument("--players", type=int, default=7)
     ap.add_argument("--impostors", type=int, default=1)
@@ -27,6 +27,8 @@ def main() -> None:
     ap.add_argument("--time-scale", type=float, default=5.0)
     ap.add_argument("--out", default=None, help="JSON Lines with one record per episode")
     args = ap.parse_args()
+    default = "rule" if args.port is None else "player:normal"
+    args.crew, args.impostor = args.crew or default, args.impostor or default
     sink = MetricsLogger(args.out) if args.out else None
     if args.port is None:
         geo = None

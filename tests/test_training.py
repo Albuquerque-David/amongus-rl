@@ -17,7 +17,7 @@ def test_null_learner_reports_constant_values_and_never_changes():
     lrs = [linear.update()["train/learning_rate"] for _ in range(5)]
     assert lrs == [0.75, 0.5, 0.25, 0.0, 0.0]
     with pytest.raises(ValueError):
-        NullLearner(policy="smart")
+        NullLearner(policy="bogus")
 
 
 def test_marl_flow_runs_episodes_and_collects_metrics():
