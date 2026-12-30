@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 
 from amongus_rl import amongus_v1, protocol
-from amongus_rl.botapi import BOT_REGISTRY, make_bot
+from amongus_rl.botapi import BOT_REGISTRY, Act, make_bot
 from amongus_rl.layout import DEFAULT_MAP_VIEW
 from amongus_rl.localmap import LocalMap
 from amongus_rl.mapgeo import MapGeometry
@@ -730,6 +730,20 @@ def test_it_gives_up_on_a_body_it_cannot_get_to():
     assert s.bot.current == "report"
     s.step(120)
     assert s.bot.current != "report"
+
+
+def test_it_walks_against_the_wall_when_the_map_ends_just_out_of_reach_of_a_console():
+    """The walkable map keeps a margin from the walls: at a console set deep in one, the path ends a bit too far to use it, and the bot gave the task up again and again."""
+    s = Scene("hard", spots={0: (6.0, 5.0), 1: ELE, 2: ELE, 3: ELE, 4: ELE}, tasks=[("SwipeCard", "Cafeteria", 0.02, 5.0)])
+    deep = dataclasses.replace(next(c for c in s.bot.plan.consoles if "SwipeCard" in c.types), pos=(0.02, 5.0))
+    state = [s.bot.walker.to_console(s.bot.perceive(s.env._observe("player_0"), {}, 1, 0), deep, a := Act(s.bot.spec))]
+    s.players[0]["pos"] = [1.05, 5.0]
+    for k in range(8):
+        a = Act(s.bot.spec)
+        state.append(s.bot.walker.to_console(s.bot.perceive(s.env._observe("player_0"), {}, 2 + k, 0), deep, a))
+        if state[-1] == "going":
+            assert a.build()["move"] == 7                                         # west, at the console
+    assert state[-1] == "there" and state.count("there") <= 3, state
 
 
 def test_after_the_meeting_it_starts_afresh():

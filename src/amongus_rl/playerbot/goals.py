@@ -57,10 +57,13 @@ class Goal:
 class Walker:
     """Walks to one place at a time with the map's paths; a ghost flies straight."""
 
+    NUDGES = 6      # steps straight at a console that the map's path only gets near to
+
     def __init__(self, bot: "PlayerBot"):
         self.bot = bot
         self.target: Point | None = None
         self.nav: Navigator | None = None
+        self._nudges = 0
 
     def stop(self) -> None:
         self.target = self.nav = None
@@ -76,9 +79,14 @@ class Walker:
             path, radius, _ = self.bot.geometry.path_to_console(p.pos, console.pos)
             if path is None:
                 return "lost"
-            self.target, self.nav = console.pos, Navigator(self.bot.geometry)
+            self.target, self.nav, self._nudges = console.pos, Navigator(self.bot.geometry), 0
             self.nav.set_goal(console.pos, radius, need_los=rules["check_walls"], y_below=below)
-        return self._walk(p, a)
+        state = self._walk(p, a)
+        if state == "there" and self._nudges < self.NUDGES and math.dist(p.pos, console.pos) > 0.95 * rules["usable_distance"]:
+            self._nudges += 1       # the map keeps a margin from the walls and here it ends just out of reach: walk on against the wall, as a person would
+            a.move_towards(console.pos[0] - p.pos[0], console.pos[1] - p.pos[1])
+            return "going"
+        return state
 
     def to_point(self, p: Percept, point: Point, a: Act, radius: float = 0.6) -> str:
         """The same, to within `radius` of a point."""
