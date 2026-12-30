@@ -218,7 +218,7 @@ It remembers whom it saw, where, when and with whom, and turns that into evidenc
 | it saw the player use a vent (3 with `engineers=True`) | 10 |
 | the player was next to the body when it noticed it | 3 |
 | the player says it was in a room it cannot have been in (only `hard` votes on it) | 3 |
-| someone says it saw the player kill or use a vent (with `engineers=True`, a vent counts as an opinion) | 3 |
+| someone says it saw the player kill or use a vent (with `engineers=True`, a vent counts as an opinion) | 6 |
 | the player was the last one seen with the victim, with at most one other | 2 |
 | someone says it saw the player near the body, or last saw the victim with it | 1 |
 | someone accuses the player of anything else | 0.5 |

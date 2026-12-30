@@ -20,7 +20,7 @@ WEIGHTS = {
     "near_body": 3.0,        # next to the body when it was noticed, and not in the bot's company before that
     "last_with": 2.0,        # the last one seen with the victim
     "contradiction": 3.0,    # says it was in a room it cannot have been in
-    "witness_says": 3.0,     # someone says it SAW this player kill or use a vent
+    "witness_says": 6.0,     # someone says it SAW this player kill or use a vent: more than a few clues from earlier meetings against the witness add up to
     "clue": 1.0,             # someone says it saw this player near the body, or with the victim
     "accused": 0.5,          # someone finds this player suspicious
 }

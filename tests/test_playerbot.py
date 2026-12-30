@@ -564,7 +564,7 @@ def test_only_the_heaviest_thing_each_speaker_says_counts_and_a_sighting_weighs_
         s.say(speaker, text)
         s.step()
         said.append(s.bot.memory.suspicion(1))
-    assert said == [0.5, 1.0, 1.0, 2.0, 4.0]
+    assert said == [0.5, 1.0, 1.0, 2.0, 7.0]
 
 
 def test_three_sightings_convince_a_crewmate_but_three_opinions_do_not():
@@ -765,6 +765,18 @@ def test_it_walks_against_the_wall_when_the_map_ends_just_out_of_reach_of_a_cons
         if state[-1] == "going":
             assert a.build()["move"] == 7                                         # west, at the console
     assert state[-1] == "there" and state.count("there") <= 3, state
+
+
+def test_a_witness_outweighs_old_clues_against_the_witness():
+    s = Scene("hard", spots={0: CAF, 1: ELE, 2: ELE, 3: ELE, 4: ELE})
+    for kind, speaker in (("clue", 2), ("clue", 1)):                                # what was said in earlier meetings against player 3
+        s.bot.memory.hear(3, kind, speaker)
+    s.bot.memory.add(3, "last_with", 2)
+    s.players[2]["alive"] = False
+    s.meeting()
+    s.say(3, "I saw P1 kill P2 in Electrical")
+    s.step(200)
+    assert s.votes == [1]
 
 
 def test_after_the_meeting_it_starts_afresh():
