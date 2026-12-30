@@ -15,7 +15,7 @@ from pathlib import Path
 
 import numpy as np
 import torch
-from cleanrl_ppo import Agent
+from cleanrl_ppo import Agent, advantages
 from discrete_env import N_ACTIONS, Flattener, add_common_args, is_impostor, make_parallel, mask, open_game, to_action
 
 TEAMS = ("crew", "impostor")
@@ -90,7 +90,7 @@ def train(env, args, device: torch.device, out: Path) -> dict:
             with torch.no_grad():
                 a, logp, _, v = evaluate(o, m, imp)
             act_b[t], logp_b[t], val_b[t] = a, logp, v
-            obs, rewards, _, _, _ = env.step({name: to_action(int(a[i])) for i, name in enumerate(agents) if name in env.agents})
+            obs, rewards, terms, truncs, _ = env.step({name: to_action(int(a[i])) for i, name in enumerate(agents) if name in env.agents})
             step += 1
             rew_b[t] = torch.as_tensor([float(rewards.get(name, 0.0)) for name in agents], device=device)
             ep_return += rew_b[t]
@@ -98,6 +98,10 @@ def train(env, args, device: torch.device, out: Path) -> dict:
                 for i in range(N):
                     returns["impostor" if imp[i] else "crew"].append(float(ep_return[i]))
                 print(f"step {step}: episode over, mean return crew {ep_return[~imp].mean().item():+.2f}, impostors {ep_return[imp].mean().item():+.2f}")
+                cut = torch.as_tensor([bool(truncs.get(name)) and not terms.get(name) for name in agents], device=device)
+                if cut.any():   # cut by the clock, not the end of the match: the state it stopped at still has a future, so its value goes into the reward (`done` hides it from the GAE below)
+                    with torch.no_grad():
+                        rew_b[t] += args.gamma * evaluate(*read(obs))[3] * cut
                 ep_return.zero_()
                 episodes += 1
                 obs, _ = env.reset()
@@ -106,17 +110,9 @@ def train(env, args, device: torch.device, out: Path) -> dict:
                 done = torch.zeros(N, device=device)
             o, m, imp = read(obs)
 
-        # Generalised advantage estimation for every agent at once (columns), then one PPO update per team on its agents' samples.
+        # The advantages of every agent at once (columns), then one PPO update per team on its agents' samples.
         with torch.no_grad():
-            next_v = evaluate(o, m, imp)[3]
-            adv = torch.zeros((T, N), device=device)
-            last = torch.zeros(N, device=device)
-            for t in reversed(range(T)):
-                nonterm = 1.0 - (done if t == T - 1 else done_b[t + 1])
-                nv = next_v if t == T - 1 else val_b[t + 1]
-                delta = rew_b[t] + args.gamma * nv * nonterm - val_b[t]
-                last = delta + args.gamma * args.gae_lambda * nonterm * last
-                adv[t] = last
+            adv = advantages(rew_b, val_b, done_b, done, evaluate(o, m, imp)[3], args.gamma, args.gae_lambda)
             ret = adv + val_b
         for team in TEAMS:
             rows = imp_b if team == "impostor" else ~imp_b

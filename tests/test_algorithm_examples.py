@@ -37,6 +37,22 @@ def test_the_example_trains_on_the_toy_mod_and_saves_its_model(tmp_path, case):
     assert (tmp_path / saved).exists()
 
 
+@pytest.mark.parametrize("example", ["cleanrl_ppo", "ippo_marl"])
+def test_an_episode_cut_by_the_clock_keeps_the_value_of_where_it_stopped(tmp_path, monkeypatch, example):
+    """The last step of an episode cut at `--max-cycles` is worth its reward plus the discounted value of the state it stopped at; a cut is not the end of the game."""
+    import torch
+
+    module = importlib.import_module(example)
+    real_act, real_advantages, seen = module.Agent.act, module.advantages, []
+    # a critic that always says 100, far above any reward of the toy game
+    monkeypatch.setattr(module.Agent, "act", lambda self, x, mask, action=None: (*real_act(self, x, mask, action)[:3], torch.full((len(x),), 100.0)))
+    monkeypatch.setattr(module.Agent, "value", lambda self, x: torch.full((len(x),), 100.0))
+    monkeypatch.setattr(module, "advantages", lambda rew, *a: (seen.append(rew.clone()), real_advantages(rew, *a))[1])
+    module.main(["--game", "fake", "--out", str(tmp_path), "--steps", "40", "--rollout", "40", "--max-cycles", "20"])
+    big = (seen[0].reshape(40, -1) > 50).all(dim=1)
+    assert big.nonzero().flatten().tolist() == [19, 39]
+
+
 def test_the_discrete_view_keeps_the_whole_observation_and_masks_buttons():
     env = discrete_env.DiscreteEnv("fake", max_cycles=20)
     try:
