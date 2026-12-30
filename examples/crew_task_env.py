@@ -8,7 +8,8 @@ The reward (`step`): +1 per task the agent completes, `step_reward` per unit of 
 The aids are opt-in:
   hint      none | path (the next move along a planned route to the nearest pending console: a GPS, a lab aid a human does not have)
   no_close  20 actions instead of 28 (`close` is ONE action without movement; with 28 a third of the actions close the minigame an assisted task needs open for 6-12 s)
-  shaping   none | undiscounted (phi' - phi, phi = -distance to the nearest pending console / 30: it adds up to zero over any cycle, so walking in circles pays nothing)
+  shaping   none | undiscounted (phi' - phi, phi = -distance to the nearest pending console / 30: it adds up to zero over any cycle, so walking in circles pays nothing) | discounted
+            (gamma * phi' - phi, the textbook form); see `shaping_term`
   task_use_only  `use` only counts next to a pending task console (otherwise the first `use` at the start calls an emergency meeting, which freezes the player for the rest of the episode)
   curriculum (`spawn_radius`, `mix_normal`): starts the episode near a pending console with the `teleport` lab shortcut; the evaluation never uses it
   shaping_distance  straight | walk: the distance the approach reward measures (without the `path` hint). `straight` goes through walls, so on about 1 route in 10 the right way first moves
@@ -39,7 +40,7 @@ N_ACTIONS = 27             # N_MOVES x {nothing, use, close}; action k is moveme
 IMAGE_KEYS = ("map", "minimap", "ship")   # the observation's images (`ship` only when asked for): a CNN reads each one (they are not mixed into the flat vector)
 GAMMA = 0.99
 SHAPING_SCALE = 30.0       # game units of distance worth 1 of approach reward
-SHAPING_MODES = ("none", "undiscounted")
+SHAPING_MODES = ("none", "undiscounted", "discounted")
 REACH_BONUS = 0.3          # extra potential for standing within 1 unit of the console (closer is better, and within reach is better still)
 STEP_COST = 0.0005         # reward subtracted at every step
 HINT_SIZE = {"none": 0, "path": 11}   # values the hint adds to the observation (`path`: the next move one-hot, the distance, arrived?)
@@ -66,11 +67,16 @@ def _get(o: dict, path: tuple):
 
 
 def shaping_term(mode: str, prev_phi: float, phi: float) -> float:
-    """Potential-based shaping of one step. `undiscounted` (phi' - phi) adds up to phi_end - phi_start over any trajectory, so a cycle pays nothing and a truncated episode cannot be farmed.
-    (The textbook form gamma * phi' - phi would, on an episode cut at a fixed length, also pay (1 - gamma) * (-phi) every step: with phi < 0, a bonus for standing far from the console.)"""
+    """The approach reward of one step, from the potential before and after it.
+
+    `undiscounted` (phi' - phi): what it pays between two task advances adds up to the potential's change, so a cycle pays nothing and standing still pays nothing. With a discounted return
+    (gamma < 1) it is NOT neutral: getting near a console early is worth a little more than it costs to leave it later.
+    `discounted` (gamma * phi' - phi) is the form of the theorem (Ng, Harada and Russell, 1999), which leaves the best policy as it was. Step by step it also pays (1 - gamma) * (-phi), more the
+    farther the console is; the value of being near cancels that, provided that the learner bootstraps where the episode is cut (Stable-Baselines3 does, see `TimeLimit.truncated`).
+    In both, `CrewTaskEnv.step` pays nothing on the step in which a task advances, so the theorem holds between two advances and not across them."""
     if mode == "none":
         return 0.0
-    return phi - prev_phi
+    return (GAMMA if mode == "discounted" else 1.0) * phi - prev_phi
 
 
 def to_discrete(a: dict) -> int:
@@ -332,7 +338,7 @@ class CrewTaskEnv(gym.Env):
         gained = done - self._done
         pending = self._pending_key()
         # When a task advances or finishes, the nearest pending console becomes another one and the potential jumps (about -0.8 with a far next console), which would eat most of the task's reward:
-        # on that step the approach term is skipped and the potential starts over from the new console. The sum over an episode is still the potential's end minus its start.
+        # on that step the approach term is skipped and the potential starts over from the new console. So the sum is the potential's change over each stretch between two advances, not over the episode.
         shaping = 0.0 if pending != self._pending else shaping_term(self.shaping, self._phi, phi)
         self._pending = pending
         near = self._nearest()

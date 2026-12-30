@@ -31,6 +31,12 @@ def test_undiscounted_shaping_pays_nothing_for_standing_still_far_or_near():
     assert total("undiscounted", far) == pytest.approx(0.0) == pytest.approx(total("undiscounted", near))
 
 
+def test_discounted_shaping_adds_up_to_the_end_minus_the_start_in_the_discounted_return():
+    wander = [-1.0, -0.4, -0.9, -0.2, -0.7, -0.3, -1.0, -0.5]
+    paid = sum(crew.GAMMA**t * crew.shaping_term("discounted", a, b) for t, (a, b) in enumerate(zip(wander, wander[1:])))
+    assert paid == pytest.approx(crew.GAMMA ** (len(wander) - 1) * wander[-1] - wander[0])
+
+
 def test_no_shaping_is_zero_and_unknown_modes_are_refused():
     assert crew.shaping_term("none", -1.0, 0.0) == 0.0
     assert math.isclose(crew.shaping_term("undiscounted", -0.5, -0.25), 0.25)

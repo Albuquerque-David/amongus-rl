@@ -95,8 +95,10 @@ The reward is computed in the training code; the agent never sees it as an input
   distance is the straight line by default, the walking distance with `--shaping-distance walk`, and the remaining length of the planned route with `--hint path`;
 - -0.0005 per step.
 
-Being potential-based and undiscounted, the approach term adds up to `phi_end - phi_start` over any path: walking in circles or standing still pays nothing, so it does
-not change which policy is best. `--shaping none` turns it off.
+Between two task advances the approach term adds up to `phi_end - phi_start` over any path, so walking in circles or standing still pays nothing. It is a learning aid, not a
+strictly neutral one: the agent maximises a discounted return, and only the form `gamma * phi' - phi` (`--shaping discounted`) is known to leave the best policy as it was
+(Ng, Harada and Russell, 1999). In both forms the term is skipped on the step in which a task advances, so that result holds between two advances, not across them.
+`--shaping none` turns the term off. Whatever the shaping, compare policies by tasks done, not by the shaped return.
 
 ### Policy and memory
 
@@ -194,7 +196,7 @@ and without the skip the approach term would take back most of the task's reward
 | `--part-reward` | off | every step of a multi-console task pays the full task reward (1 + `--step-reward`) |
 | `--no-close` | off | compact 20-action set |
 | `--task-use-only` | off | ignore `use` away from a pending task console |
-| `--shaping` | `undiscounted` | `none` or `undiscounted` (the approach term) |
+| `--shaping` | `undiscounted` | `none`, `undiscounted` or `discounted` (the approach term, see [Reward](#reward)) |
 | `--shaping-distance` | `straight` | without `--hint path`: `straight` (through walls) or `walk` (around them) |
 | `--curriculum` | off | start near a console and move away as the agent succeeds |
 | `--no-curriculum` | off | turn the curriculum off when a preset turned it on |
@@ -312,8 +314,9 @@ X11 screen and uses ports 7777 and up; its options are in [Several copies of the
 
 - A random `close` cancels the minigame an assisted task needs open for 6-12 game seconds. With `close` in a third of its actions, a random policy never finishes a task
   and never discovers the reward (hence `--no-close`).
-- A discounted approach reward (`gamma * phi' - phi`) on episodes cut at a fixed length also pays `(1 - gamma) * (-phi)` every step: with `phi` negative, a bonus for
-  standing far from the console. Use the undiscounted form `phi' - phi`.
+- The two forms of the approach reward differ in what a step pays. `gamma * phi' - phi` also pays `(1 - gamma) * (-phi)` every step: with `phi` negative, a little for standing
+  far from the console. The learner's value estimate cancels it, provided that it bootstraps at the time limit (below); without that, it is a real bonus for staying away.
+  `phi' - phi` pays nothing for standing still, but it is not neutral under a discounted return. The default is the undiscounted form.
 - The player starts next to the emergency button, so a `use` there calls an emergency meeting. In this example, which has no vote action, that freezes the player for the
   rest of the episode (hence `--task-use-only`).
 - Truncation at `--max-cycles` is reported to Stable-Baselines3 as a time limit (`TimeLimit.truncated`), so it bootstraps the value at the cut instead of treating it as

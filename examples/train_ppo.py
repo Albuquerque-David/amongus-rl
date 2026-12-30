@@ -16,8 +16,8 @@ The learning problem (a deliberately small first version):
   * observation: the environment's full default observation, every key, flattened, plus the action mask; its two images (the local map around the player and the game's own map, filled
     while the agent has it open) are read by a small CNN each (`map_extractor.py`);
   * actions: `Discrete(28)` = a movement (9) x {nothing, `use`, `close`}, plus the map button (`--no-close`: 20);
-  * reward: +1 per task the agent completes, plus a potential-based approach term (phi' - phi, phi = -distance to the nearest pending task console / 30), minus 0.0005 per step. Being
-    potential-based it does not change which policy is best; it is computed here, in the training code, and the agent never sees it. Only the agent is rewarded: the bots learn nothing;
+  * reward: +1 per task the agent completes, plus a potential-based approach term (phi' - phi, phi = -distance to the nearest pending task console / 30), minus 0.0005 per step. This
+    undiscounted form is a learning aid, not strictly neutral (`--shaping discounted` is the textbook form, see `shaping_term`); it is computed here, in the training code, and the agent never sees it. Only the agent is rewarded: the bots learn nothing;
   * policy: a feed-forward network by default; `--lstm` gives it a memory (RecurrentPPO from sb3-contrib), so it can remember, for instance, what the game's map showed after closing it.
 
 Options that make the problem easier to learn (all of them live in THIS example only; the environment and the mod stay as they are, with the full action space and no reward shaping):
@@ -43,7 +43,7 @@ from pathlib import Path
 
 import numpy as np
 import run_config
-from crew_task_env import AGENT, GAMMA, CrewTaskEnv, EpisodePlayer, LocalCopies, ModelPolicy, load_eval_tasks, run_episodes, to_discrete  # noqa: F401
+from crew_task_env import AGENT, GAMMA, SHAPING_MODES, CrewTaskEnv, EpisodePlayer, LocalCopies, ModelPolicy, load_eval_tasks, run_episodes, to_discrete  # noqa: F401
 from eval_stats import evaluation_table
 
 from amongus_rl.launcher import GameLauncher, kill_game, port_open, running
@@ -96,7 +96,7 @@ def build_parser() -> argparse.ArgumentParser:
                     "meeting that freezes the player (no vote action in this example), and a random policy presses `use` hundreds of times per episode")
     ap.add_argument("--mix-normal", type=float, default=0.0, help="with the curriculum: the fraction of the episodes that uses the normal start anyway (so the agent does not forget it)")
     ap.add_argument("--level-metric", choices=["progress", "tasks"], default="progress", help="what passes a curriculum level: some task progress (>= 0.2) or a whole task, in 60%% of the window")
-    ap.add_argument("--shaping", choices=["none", "undiscounted"], default="undiscounted", help="the approach reward (potential-based): see crew_task_env.shaping_term")
+    ap.add_argument("--shaping", choices=SHAPING_MODES, default="undiscounted", help="the approach reward (potential-based): see crew_task_env.shaping_term")
     ap.add_argument("--eval-every", type=int, default=0, help="every so many training steps, play a few episodes at the NORMAL start (sampling from the policy) and log them: the training curve alone cannot tell if "
                     "the normal start is learned. 0 = off")
     ap.add_argument("--eval-small", type=int, default=4, help="episodes of each periodic evaluation")
