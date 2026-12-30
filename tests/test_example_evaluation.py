@@ -4,6 +4,7 @@ import argparse
 import json
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import gymnasium as gym
 import numpy as np
@@ -13,6 +14,7 @@ EXAMPLES = Path(__file__).resolve().parent.parent / "examples"
 sys.path.insert(0, str(EXAMPLES))
 
 import crew_task_env as crew  # noqa: E402
+import draw_eval_tasks  # noqa: E402
 import eval_stats  # noqa: E402
 import run_config  # noqa: E402
 import train_ppo  # noqa: E402
@@ -110,6 +112,22 @@ def test_episodes_on_several_copies_come_back_in_order_each_with_its_own_memory(
     assert [(r["episode"], r["task_list"], r["steps"], r["use_presses"], r["shaped_return"]) for r in records] == [(0, 0, 4, 4, 2.0), (1, 1, 7, 7, 3.5), (2, 0, 4, 4, 2.0)]
     assert envs[0].started == [(1000, ["a"], None), (1002, ["a"], None)] and envs[1].started == [(1001, ["b"], None)]   # always the game's normal start
     assert envs[0].spawn_radius == 3.0   # and the curriculum of the training is still there
+
+
+def test_every_task_list_is_drawn_in_a_match_of_its_own():
+    """`reset` keeps a match that has had no step, with its tasks: the drawing has to play one before asking for another."""
+    class Env:
+        match, played = 0, True
+
+        def reset(self, seed):
+            self.match, self.played = self.match + self.played, False
+
+        def step(self, action):
+            self.played = True
+
+    env = Env()
+    env.inner = SimpleNamespace(env=SimpleNamespace(lab=SimpleNamespace(tasks=lambda player, max_age: [{"type_id": env.match, "type": "SwipeCard", "room": "Admin"}, {"type_id": -1, "type": "FixLights", "room": "Electrical"}])))
+    assert [[t["type_id"] for t in tasks] for tasks in draw_eval_tasks.draw(env, 3)] == [[1], [2], [3]]
 
 
 @pytest.mark.skipif(not MapGeometry.available("Skeld"), reason="needs the map geometry extracted from the game")

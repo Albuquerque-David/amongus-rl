@@ -4,6 +4,7 @@
 
 Each list is what the game gave a crewmate in one match. The numbers (`type_id`) are the tasks' places in the map's own list, so they belong to one version of the game: draw again
 after an update of the game that changes them (the evaluation stops if the game answers with other tasks). Results obtained with different files cannot be compared.
+The game draws the panels of Fix Wiring again in every match: the `room` in the file is only where they were in the match of the draw.
 """
 
 import argparse
@@ -24,6 +25,7 @@ def draw(env: CrewTaskEnv, n: int) -> list[list[dict]]:
     for k in range(n):
         env.reset(seed=k)
         lists.append([{"type_id": int(t["type_id"]), "type": t["type"], "room": t["room"]} for t in env.inner.env.lab.tasks(AGENT, max_age=0) if t.get("type_id", -1) >= 0])
+        env.step(0)   # a match nobody has played yet is reused by the next `reset`: one step makes it start, and draw, another
         print(f"list {k + 1}/{n}: " + ", ".join(f"{t['type']} ({t['room']})" for t in lists[-1]), flush=True)
     return lists
 

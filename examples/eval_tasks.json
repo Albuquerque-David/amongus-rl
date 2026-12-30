@@ -1,0 +1,226 @@
+{
+ "map": "Skeld",
+ "game_version": "2026.12.1",
+ "lists": [
+  [
+   {
+    "type_id": 0,
+    "type": "SwipeCard",
+    "room": "Admin"
+   },
+   {
+    "type_id": 9,
+    "type": "EmptyGarbage",
+    "room": "Cafeteria"
+   },
+   {
+    "type_id": 28,
+    "type": "DivertPower",
+    "room": "Electrical"
+   },
+   {
+    "type_id": 20,
+    "type": "UploadData",
+    "room": "Nav"
+   }
+  ],
+  [
+   {
+    "type_id": 0,
+    "type": "SwipeCard",
+    "room": "Admin"
+   },
+   {
+    "type_id": 7,
+    "type": "StartReactor",
+    "room": "Reactor"
+   },
+   {
+    "type_id": 27,
+    "type": "DivertPower",
+    "room": "Electrical"
+   },
+   {
+    "type_id": 19,
+    "type": "UploadData",
+    "room": "Cafeteria"
+   }
+  ],
+  [
+   {
+    "type_id": 1,
+    "type": "FixWiring",
+    "room": "Storage"
+   },
+   {
+    "type_id": 8,
+    "type": "EmptyChute",
+    "room": "LifeSupp"
+   },
+   {
+    "type_id": 18,
+    "type": "PrimeShields",
+    "room": "Shields"
+   },
+   {
+    "type_id": 12,
+    "type": "ChartCourse",
+    "room": "Nav"
+   }
+  ],
+  [
+   {
+    "type_id": 1,
+    "type": "FixWiring",
+    "room": "Storage"
+   },
+   {
+    "type_id": 9,
+    "type": "EmptyGarbage",
+    "room": "Cafeteria"
+   },
+   {
+    "type_id": 11,
+    "type": "CalibrateDistributor",
+    "room": "Electrical"
+   },
+   {
+    "type_id": 16,
+    "type": "StabilizeSteering",
+    "room": "Nav"
+   }
+  ],
+  [
+   {
+    "type_id": 0,
+    "type": "SwipeCard",
+    "room": "Admin"
+   },
+   {
+    "type_id": 7,
+    "type": "StartReactor",
+    "room": "Reactor"
+   },
+   {
+    "type_id": 26,
+    "type": "DivertPower",
+    "room": "Electrical"
+   },
+   {
+    "type_id": 13,
+    "type": "CleanO2Filter",
+    "room": "LifeSupp"
+   }
+  ],
+  [
+   {
+    "type_id": 0,
+    "type": "SwipeCard",
+    "room": "Admin"
+   },
+   {
+    "type_id": 2,
+    "type": "ClearAsteroids",
+    "room": "Weapons"
+   },
+   {
+    "type_id": 17,
+    "type": "UploadData",
+    "room": "Weapons"
+   },
+   {
+    "type_id": 27,
+    "type": "DivertPower",
+    "room": "Electrical"
+   }
+  ],
+  [
+   {
+    "type_id": 0,
+    "type": "SwipeCard",
+    "room": "Admin"
+   },
+   {
+    "type_id": 7,
+    "type": "StartReactor",
+    "room": "Reactor"
+   },
+   {
+    "type_id": 25,
+    "type": "DivertPower",
+    "room": "Electrical"
+   },
+   {
+    "type_id": 12,
+    "type": "ChartCourse",
+    "room": "Nav"
+   }
+  ],
+  [
+   {
+    "type_id": 0,
+    "type": "SwipeCard",
+    "room": "Admin"
+   },
+   {
+    "type_id": 6,
+    "type": "FuelEngines",
+    "room": "Storage"
+   },
+   {
+    "type_id": 19,
+    "type": "UploadData",
+    "room": "Cafeteria"
+   },
+   {
+    "type_id": 23,
+    "type": "DivertPower",
+    "room": "Electrical"
+   }
+  ],
+  [
+   {
+    "type_id": 0,
+    "type": "SwipeCard",
+    "room": "Admin"
+   },
+   {
+    "type_id": 4,
+    "type": "SubmitScan",
+    "room": "MedBay"
+   },
+   {
+    "type_id": 12,
+    "type": "ChartCourse",
+    "room": "Nav"
+   },
+   {
+    "type_id": 11,
+    "type": "CalibrateDistributor",
+    "room": "Electrical"
+   }
+  ],
+  [
+   {
+    "type_id": 0,
+    "type": "SwipeCard",
+    "room": "Admin"
+   },
+   {
+    "type_id": 3,
+    "type": "AlignEngineOutput",
+    "room": "UpperEngine"
+   },
+   {
+    "type_id": 17,
+    "type": "UploadData",
+    "room": "Weapons"
+   },
+   {
+    "type_id": 16,
+    "type": "StabilizeSteering",
+    "room": "Nav"
+   }
+  ]
+ ]
+}

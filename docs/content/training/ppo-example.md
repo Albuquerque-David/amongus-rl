@@ -290,7 +290,7 @@ warns when the game, the mod or this package is not the version the policy was t
 **Same conditions, not same matches.** The real game takes no seed: two episodes are never the same match. What can be repeated is the task list. With `--eval-tasks fixed`,
 episode `k` of every policy gets list `k` of `examples/eval_tasks.json`, so no policy is lucky with easier tasks. `examples/draw_eval_tasks.py` makes that file: the lists are
 ones the game itself drew, given back with the lab shortcut `set_tasks` (so a result has to say it used it). The lists belong to one version of the game; draw them again after an
-update that changes them. Without the flag the game draws the tasks of every episode.
+update that changes them. One thing still varies: the game draws the panels of Fix Wiring again in every match, so that task keeps its number and not its rooms. Without the flag the game draws the tasks of every episode.
 
 **What the interval means.** The 95% interval is a bootstrap over the episodes of one policy. More episodes make it narrower, but it says nothing about how much the result would
 change if the training were repeated. To compare algorithms or options, train several seeds of each and treat each trained policy as one sample.
