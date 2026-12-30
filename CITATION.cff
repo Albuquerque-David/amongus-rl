@@ -1,0 +1,16 @@
+cff-version: 1.2.0
+message: "If you use this software in your research, please cite it as below."
+title: "amongus-rl: a reinforcement learning environment on the real Among Us"
+type: software
+authors:
+  - family-names: Albuquerque
+    given-names: "David R."
+    alias: Albuquerque-David
+repository-code: "https://github.com/Albuquerque-David/amongus-rl"
+license: MIT
+keywords:
+  - reinforcement learning
+  - multi-agent reinforcement learning
+  - social deduction games
+  - PettingZoo
+  - Gymnasium

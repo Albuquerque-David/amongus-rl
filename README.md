@@ -161,6 +161,10 @@ Innersloth's mod policy: [Responsible use](docs/content/project/responsible-use.
 This project was developed with the help of Claude (Anthropic), an AI assistant, used for writing code, tests and documentation under the author's direction.
 Design decisions, validation and research questions are the author's.
 
+## Citation
+
+If you use this environment in your research, please cite it: GitHub's "Cite this repository" button gives the reference from [CITATION.cff](CITATION.cff).
+
 ## License
 
 The code is under the [MIT License](LICENSE). It covers this project's own code and documentation only: Among Us and its assets belong to Innersloth LLC and are not
