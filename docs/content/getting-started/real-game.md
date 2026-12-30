@@ -10,7 +10,7 @@ Do [Installation](installation.md) first.
 
 | What | Detail |
 |---|---|
-| Among Us | your own copy on Steam (app id 945360), version **v19s** (Unity 2022.3.44f1). Turn off automatic updates for the game: a new version can break the mod |
+| Among Us | your own copy on Steam (app id 945360), version **v19.1s** (Unity 2022.3.44f1). Turn off automatic updates for the game: a new version can break the mod |
 | Steam and Proton | the game runs through Proton. The `small`, `offscreen` and `headless` [execution modes](../running/execution-modes.md) start it with **Proton - Experimental**: install it in Steam, or set `AMONGUS_PROTON` to another Proton folder |
 | BepInEx | BepInEx 6 IL2CPP, **Windows x64** build `6.0.0-be.793`, from [builds.bepinex.dev](https://builds.bepinex.dev/projects/bepinex_be). The Windows build, because the game runs through Proton |
 | .NET SDK | 8, to build the mod (it targets `net6.0`) |

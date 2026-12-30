@@ -13,7 +13,7 @@ game nor a GPU for it. To set up Among Us itself, continue with [Game setup](rea
 ## Install
 
 ```bash
-git clone <repository-url> amongus-rl
+git clone https://github.com/Albuquerque-David/amongus-rl.git
 cd amongus-rl
 uv sync
 ```

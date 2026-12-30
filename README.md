@@ -51,7 +51,7 @@ advances the game by a fixed amount of game time and returns the state, which th
 Requires Python 3.11+ and [uv](https://docs.astral.sh/uv/).
 
 ```bash
-git clone <repository-url> amongus-rl && cd amongus-rl
+git clone https://github.com/Albuquerque-David/amongus-rl.git && cd amongus-rl
 uv sync                                    # core + development tools
 uv run pytest                              # the test suite, on the fake mod
 uv run python scripts/random_match.py      # a random match on the fake mod (a toy game, not Among Us)
