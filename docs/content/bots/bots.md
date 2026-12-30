@@ -282,7 +282,7 @@ A level never gives the bot more information. One step is 1/6 s of game time.
 | hunts | the nearest player | whoever is alone | whoever is alone |
 | can kill and sees nobody | goes on with its fake tasks | goes on with its fake tasks | goes round the rooms |
 | accuses someone, when another player reported the body, with | an opinion | an opinion | a made-up clue |
-| kills in front of a crewmate | sometimes, if there is only one | no | no |
+| kills in front of a crewmate | 7 times in 10, if there is only one | no | no |
 | kills when a crewmate has just gone out of sight nearby | yes | only with a vent next to it | only if it can report the body and blame that one player |
 | leaves by a vent | no | yes | yes |
 | sabotages to | hunt | hunt, lure, slow | hunt, lure, slow, isolate |

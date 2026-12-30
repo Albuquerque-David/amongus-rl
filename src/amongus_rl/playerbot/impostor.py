@@ -89,7 +89,7 @@ class Kill(Goal):
             return True
         level, near = self.bot.level, self.nearby(p, victim.index)
         if level.witnesses == "sometimes":
-            return not witnesses or (len(witnesses) == 1 and self.bot.rng.random() < 0.35)
+            return not witnesses or (len(witnesses) == 1 and self.bot.rng.random() < level.risk)
         if witnesses:
             return False
         if not near:

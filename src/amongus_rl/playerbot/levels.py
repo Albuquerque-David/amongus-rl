@@ -24,6 +24,7 @@ class Level:
     listen: int                   # how long it reads the chat, once the voting opens, before it votes
     prowls: bool = False          # impostor: ready to kill and with nobody in sight, it goes through the rooms it has not been in for longest (otherwise it goes on with its fake tasks)
     lies: str = "opinion"         # impostor, blaming someone for a body it did not report: "opinion" ("X is suspicious") | "clue" ("I last saw the victim with X")
+    risk: float = 0.7             # impostor with witnesses="sometimes": the chance that it kills with one crewmate looking on
     last_chance: bool = False     # crewmate: with three players left it votes for the most suspicious one instead of skipping, because one more kill ends the match
 
 

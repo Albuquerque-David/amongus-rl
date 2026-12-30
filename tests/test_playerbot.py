@@ -373,7 +373,7 @@ def test_easy_decides_once_about_a_witness_and_not_at_every_step():
             s.players[1]["pos"] = [18, 5]
             s.step()
         killed += s.presses("kill") > 0
-    assert 5 <= killed <= 24, f"it accepts a witness about a third of the times, not {killed} of 40"
+    assert 20 <= killed <= 36, f"it accepts a witness about 70% of the times, not {killed} of 40"
 
 
 def test_a_kill_that_wins_the_match_needs_no_privacy():
