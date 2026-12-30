@@ -41,9 +41,10 @@ def test_no_shaping_is_zero_and_unknown_modes_are_refused():
 def test_progress_counts_task_steps_as_whole_parts_and_as_a_fraction():
     class Inner:
         class env:
-            @staticmethod
-            def _task_report(_n):
-                return [{"player": crew.AGENT, "step": 1, "max_step": 3}, {"player": crew.AGENT, "step": 2, "max_step": 2}, {"player": "someone_else", "step": 5, "max_step": 5}]
+            class lab:
+                @staticmethod
+                def tasks(player, max_age):
+                    return [t for t in ({"player": crew.AGENT, "step": 1, "max_step": 3}, {"player": crew.AGENT, "step": 2, "max_step": 2}, {"player": "someone_else", "step": 5, "max_step": 5}) if t["player"] == player]
 
     env = object.__new__(crew.CrewTaskEnv)
     env.inner = Inner()

@@ -27,7 +27,6 @@ import numpy as np
 from amongus_rl import amongus_v1, protocol
 from amongus_rl.actions import ActionSpec
 from amongus_rl.assist import AssistConfig
-from amongus_rl.director import MatchDirector
 from amongus_rl.mapgeo import MapGeometry, Navigator
 from amongus_rl.playerbot import PlayerBot
 
@@ -194,13 +193,13 @@ class CrewTaskEnv(gym.Env):
 
     def _progress(self) -> float:
         """Task progress so far: the sum over the agent's tasks of the fraction of their steps done (a whole task counts 1, however many steps or consoles it has)."""
-        mine = [t for t in self.inner.env._task_report(3) if t.get("player") == AGENT]
+        mine = [t for t in self.inner.env.lab.tasks(AGENT, max_age=3)]
         self._parts = sum(min(int(t.get("step") or 0), max(int(t.get("max_step") or 1), 1)) for t in mine)   # steps (consoles) done, whole numbers
         return sum(min(int(t.get("step") or 0) / max(int(t.get("max_step") or 1), 1), 1.0) for t in mine)
 
     def _me(self) -> dict:
         """The agent's entry in the game state."""
-        return next(p for p in self.inner.env._state["players"] if p["id"] == AGENT)
+        return self.inner.env.lab.player(AGENT)
 
     def _my_pos(self) -> tuple[float, float]:
         me = self._me()
@@ -248,7 +247,7 @@ class CrewTaskEnv(gym.Env):
                     continue
                 path, _, _ = geo.path_to_console((x, y), console)
                 if path is not None and sum(math.dist(a, b) for a, b in zip(path, path[1:])) <= self.used_radius * 1.5 + 1.0:
-                    self.inner.env._client.admin("teleport", player=AGENT, pos=[x, y])
+                    self.inner.env.lab.teleport(AGENT, (x, y))
                     self._idle()
                     return
 
@@ -256,8 +255,7 @@ class CrewTaskEnv(gym.Env):
         """The lab shortcut `set_roles`: the agent is always a crewmate."""
         if self._me()["role"] == "crew":
             return
-        env = self.inner.env
-        MatchDirector(env._client)._force_roles(env._client.admin("status"), {AGENT: "Crewmate"}, attempts=3)
+        self.inner.env.lab.set_roles({AGENT: "Crewmate"}, attempts=3)
         self._idle()
 
     def _idle(self, steps: int = 6) -> None:
@@ -285,7 +283,7 @@ class CrewTaskEnv(gym.Env):
         self._spawn_near_console()
         # The set-up steps above (forcing the role, the curriculum's teleport) also count as game ticks: give the episode that many more so it lasts `max_cycles` steps of the AGENT, always
         # the same. Otherwise episodes with a teleport are shorter, several copies of the game fall out of step and one copy's reset makes the others wait for it.
-        self.inner.env.max_cycles = self._base_cycles + int(self.inner.env._state.get("tick", 0))
+        self.inner.env.max_cycles = self._base_cycles + int(self.inner.env.lab.state.get("tick", 0))
         self._nav = self._nav_goal = None
         if self.hint == "path":
             self._last_gps = self._gps()
