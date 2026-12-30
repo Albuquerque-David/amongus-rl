@@ -929,7 +929,8 @@ internal static class Ticker
         return next ?? listed;
     }
 
-    // The number of a player's task in the map's list, from the player's data (-1 for what is not in it, such as a sabotage's repair).
+    // The number of a player's task in the map's list, from the player's data (-1 for what is not in it).
+    // Only for real tasks: the lines of text in the list (a role's hint) and the repairs all have id 0, which is also a task's.
     private static int TaskTypeId(PlayerControl pc, PlayerTask t)
     {
         try
@@ -976,7 +977,7 @@ internal static class Ticker
                     owner_role = Try(() => pc.Data.RoleType.ToString()),
                     owner_team = Try(() => pc.Data.Role.IsImpostor) ? "impostor" : "crew",
                     id = Try(() => (int)t.Id),
-                    type_id = TaskTypeId(pc, t),   // which of the map's tasks it is (`set_tasks` takes it back)
+                    type_id = norm == null ? -1 : TaskTypeId(pc, t),   // which of the map's tasks it is (`set_tasks` takes it back)
                     type = Try(() => t.TaskType.ToString()),
                     room = RoomOf(pc, t),
                     has_location = Try(() => t.HasLocation),
