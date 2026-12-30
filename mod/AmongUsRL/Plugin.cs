@@ -38,7 +38,7 @@ namespace AmongUsRL;
 public class Plugin : BasePlugin
 {
     public const string Id = "dev.amongus-rl.mod";
-    public const string Version = "0.1.0";
+    public const string Version = "0.2.0";
 
     public const int ProtocolVersion = 2;
     /// <summary>TCP port of the bridge. 7777 unless the environment variable AMONGUSRL_PORT says otherwise (several game copies on one machine, each with its own port).</summary>
