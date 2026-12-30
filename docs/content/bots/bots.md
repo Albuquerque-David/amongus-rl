@@ -187,17 +187,17 @@ hesitate between two. A goal acts at every step until another one wins.
 | button | 70 | it saw who an impostor is, has not told a meeting yet and has no body to report: it calls an emergency meeting |
 | company | 45 | it is alone with someone suspicious (3 points or more): it goes to where it last saw somebody else |
 | task | 30 | it has tasks left: it does them in the order with the shortest walk |
-| wander | 5 | its tasks are done: it stays where the others are, because alone it is easy prey (`easy` walks around alone) |
+| wander | 5 | its tasks are done: it stays where the others are, because alone it is easy prey, and after a minute in the same place it goes and looks in another room (`easy` walks around alone all the time) |
 
 A dead crewmate goes on with its tasks, flying straight to them.
 
 | Impostor goal | Score | When |
 |---|---|---|
 | self-report | 110 | it has just killed without witnesses and has a reason: someone arrives, or (`hard`) someone was near and can be blamed. At most once per match |
-| escape | 100 | it is near a body, its own or somebody else's: it leaves by a vent (if the level uses them, one is near and no crewmate is in sight) or on foot, to a fake task far away |
+| escape | 100 | it is near a body, its own or somebody else's: it leaves by a vent (if the level uses them, one is near and no crewmate is in sight) or on foot, to a fake task far away. It runs from each body once, for 15 s at most |
 | kill | 95 | a crewmate is in reach and the level accepts the people around. A kill that wins the match needs no privacy |
 | hunt | 50 | at most a fifth of the kill cooldown is left: it goes after someone it saw in the last 20 s |
-| fake task | 30 | the rest of the time: it stands at the consoles of its fake task list for about as long as a task takes. `hard`, once it can kill, goes round the rooms where it has not been for longest instead, looking for someone |
+| fake task | 30 | the rest of the time: it stands at the consoles of its fake task list for about as long as a task takes, away from the bodies it knows of. `hard`, once it can kill, goes round the rooms where it has not been for longest instead, looking for someone |
 
 On the side, an impostor sabotages, always for a reason:
 

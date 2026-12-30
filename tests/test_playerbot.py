@@ -732,6 +732,27 @@ def test_it_gives_up_on_a_body_it_cannot_get_to():
     assert s.bot.current != "report"
 
 
+def test_an_impostor_does_not_go_back_and_forth_in_front_of_a_body():
+    """It ran from a body in sight, forgot it as soon as it was out of sight, turned back to its fake task next to it, saw it again, and so on for the rest of the match."""
+    for level in LEVELS:
+        s = Scene(level, me=1, spots={1: (20, 6), 0: ELE, 2: ELE, 3: ELE, 4: ELE}, tasks=[("SwipeCard", "Cafeteria", 2, 2), ("CalibrateDistributor", "Electrical", 38, 10)], radius=5.0)
+        s.players[1]["cooldowns"]["kill"] = 45.0
+        s.state["body_positions"].append([9.0, 6.0])
+        s.step(1500)
+        assert [name for _, name, _ in s.bot.log].count("escape") <= 1, level
+        assert s.bot.goal.goal is None or math.dist(s.bot.goal.goal[1].pos, (9.0, 6.0)) >= 8.4
+
+
+def test_it_does_not_stand_with_the_others_for_ever():
+    for level in ("normal", "hard"):
+        s = Scene(level, spots={0: (17, 5), 1: (15, 5), 2: (16, 6), 3: (17, 6), 4: (18, 5)}, tasks=[])
+        rooms = set()
+        for _ in range(900):
+            s.step()
+            rooms.add(s.bot.memory.room_at(s.pos()))
+        assert len(rooms - {None, "Storage"}) >= 1, level
+
+
 def test_it_walks_against_the_wall_when_the_map_ends_just_out_of_reach_of_a_console():
     """The walkable map keeps a margin from the walls: at a console set deep in one, the path ends a bit too far to use it, and the bot gave the task up again and again."""
     s = Scene("hard", spots={0: (6.0, 5.0), 1: ELE, 2: ELE, 3: ELE, 4: ELE}, tasks=[("SwipeCard", "Cafeteria", 0.02, 5.0)])

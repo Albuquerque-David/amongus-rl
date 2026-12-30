@@ -268,18 +268,23 @@ class DoTasks(Goal):
 
 
 class Wander(Goal):
-    """Its tasks are done: it stays where the others are, because alone it is easy prey. Until it sees someone (or always, at the lowest level) it walks from room to room."""
+    """Its tasks are done: it stays where the others are, because alone it is easy prey. Until it sees someone (or always, at the lowest level) it walks from room to room.
+
+    After a while with nothing happening it goes and looks in another room: if everybody waited together, nobody would ever find a body."""
 
     name = "wander"
     LOOK_AGAIN = 5 * SECOND
+    PATIENCE = 60 * SECOND
 
     def __init__(self, bot):
         super().__init__(bot)
         self.goal: Console | None = None
         self.looked = -INF
+        self.waiting: int | None = None     # step since which it has been standing with the others
+        self.patrolling = False             # on its way to look in another room
 
     def leave(self):
-        self.goal, self.looked = None, -INF
+        self.goal, self.looked, self.waiting, self.patrolling = None, -INF, None, False
 
     def score(self, p):
         return 5.0
@@ -296,13 +301,21 @@ class Wander(Goal):
         return [c for c in self.plan.consoles if c.room != "Hallway" and self.bot.distance(p, c.pos) < INF]
 
     def act(self, p, a):
-        if p.alive and self.bot.level.company and p.step - self.looked >= self.LOOK_AGAIN:
+        company = p.alive and self.bot.level.company
+        if company and not self.patrolling and p.step - self.looked >= self.LOOK_AGAIN:
             self.looked = p.step
             self.goal = self._company(p) or self.goal
         state = self.bot.walker.to_console(p, self.goal, a) if self.goal is not None else "lost"
-        if state == "going" or (state == "there" and p.alive and self.bot.level.company and any(o.visible and o.alive for o in p.others)):
+        if state == "going":
             return
-        places = self._places(p)
+        self.patrolling, places = False, self._places(p)
+        if state == "there" and company and any(o.visible and o.alive for o in p.others):
+            self.waiting = p.step if self.waiting is None else self.waiting
+            if p.step - self.waiting < self.PATIENCE:
+                return
+            here = self.memory.room_at(p.pos)
+            self.waiting, self.patrolling = None, True
+            places = [c for c in places if c.room != here] or places
         self.goal = places[int(self.bot.rng.integers(len(places)))] if places else None
 
 

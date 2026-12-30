@@ -12,6 +12,8 @@ from .memory import world
 
 ALMOST_READY = 0.2          # fraction of the kill cooldown left from which it starts to hunt
 FAR = 14.0                  # units from the body at which it feels safe
+TOO_CLOSE = 0.6 * FAR       # units from a body at which it had better leave, and near which it does no fake task
+SAME_BODY = 1.5             # units: two bodies nearer than this are one
 CLOSE_BY = 8.0              # units: someone seen this near a moment ago may walk in
 LONG_TASKS = ("AlignEngineOutput", "ClearAsteroids", "EmptyChute", "EmptyGarbage", "FuelEngines", "InspectSample", "StartReactor", "SubmitScan")
 
@@ -22,7 +24,7 @@ def crewmates(p: Percept) -> list[Other]:
 
 
 class Crime:
-    """What the impostor knows about its own last kill: the goals below share it."""
+    """What the impostor knows about its own last kill, and about the bodies lying around: the goals below share it."""
 
     def __init__(self):
         self.pos: Point | None = None
@@ -32,11 +34,23 @@ class Crime:
         self.left = True                     # it got away from the body
         self.scapegoat: int | None = None    # an innocent who was near
         self.reported = False                # it already reported one of its own kills in this match
+        self.bodies: list[Point] = []        # every body it knows of in this round, its own kills or not
+        self.away: list[Point] = []          # those it already got away from: it does not run from the same body twice
 
     def over(self) -> None:
         """A meeting has passed: the body is gone."""
         self.pos = self.victim = self.scapegoat = None
         self.left = True
+        self.bodies, self.away = [], []
+
+    def notice(self, body: Point) -> None:
+        if all(math.dist(body, b) > SAME_BODY for b in self.bodies):
+            self.bodies.append(body)
+
+    def got_away(self, body: Point) -> None:
+        self.away.append(body)
+        if self.pos is not None and math.dist(body, self.pos) <= SAME_BODY:
+            self.left = True
 
     def recent(self, now: int, seconds: float) -> bool:
         return self.pos is not None and now - self.step <= seconds * SECOND
@@ -125,6 +139,7 @@ class Kill(Goal):
         if gone and not p.can("kill"):
             crime = self.bot.crime
             crime.pos, crime.step, crime.victim, crime.clean, crime.scapegoat, crime.left = pos, p.step, victim, clean, near, False
+            crime.notice(pos)
             self.memory.dead.add(victim)
             self._pressed = None
             self._decided.clear()
@@ -159,15 +174,22 @@ class SelfReport(Goal):
 
 
 class Escape(Goal):
-    """Leaves the body behind: by a vent if nobody is looking (and the level uses them), otherwise on foot, to a fake task far away."""
+    """Leaves the body behind: by a vent if nobody is looking (and the level uses them), otherwise on foot, to a fake task far away.
+
+    It remembers a body that goes out of sight, and runs from each one only once: otherwise it would turn back as soon as it does not see it, see it again and so on for ever."""
 
     name = "escape"
+    PATIENCE = 15          # seconds after which it has done what it could
 
     def __init__(self, bot):
         super().__init__(bot)
         self._goal: Console | None = None
         self._hops = 0
         self._unreachable: set[Point] = set()
+        self._since = 0
+
+    def enter(self, p):
+        self._since = p.step
 
     def leave(self):
         self._goal, self._hops = None, 0
@@ -177,7 +199,7 @@ class Escape(Goal):
         crime = self.bot.crime
         if crime.pos is not None and not crime.left:
             return crime.pos
-        others = [q for q in ((p.pos[0] + dx, p.pos[1] + dy) for dx, dy in p.bodies) if crime.pos is None or math.dist(q, crime.pos) > 1.5]
+        others = [b for b in crime.bodies if all(math.dist(b, q) > SAME_BODY for q in crime.away)]
         return min(others, key=lambda q: math.dist(q, p.pos), default=None)      # somebody else's kill: being found next to it is just as bad
 
     def score(self, p):
@@ -185,11 +207,16 @@ class Escape(Goal):
             return 0.0
         if p.me["in_vent"] > 0.5:
             return 100.0
-        crime = self.bot.crime
-        if crime.pos is not None and (math.dist(p.pos, crime.pos) >= FAR or not crime.recent(p.step, 15)):
-            crime.left = True                                    # away: its next fake tasks are chosen far from the body
+        crime, fleeing = self.bot.crime, self.bot.goal is self
+        for dx, dy in p.bodies:
+            crime.notice((p.pos[0] + dx, p.pos[1] + dy))
+        if crime.pos is not None and not crime.left and (math.dist(p.pos, crime.pos) >= FAR or not crime.recent(p.step, self.PATIENCE)):
+            crime.got_away(crime.pos)                            # its next fake tasks are chosen far from the body
         body = self._body(p)
-        return 100.0 if body is not None and math.dist(p.pos, body) < (FAR if self.bot.goal is self else 0.6 * FAR) else 0.0
+        if body is not None and fleeing and (math.dist(p.pos, body) >= FAR or p.step - self._since > self.PATIENCE * SECOND):
+            crime.got_away(body)
+            body, self._since = self._body(p), p.step            # and from the next one, if there is another near
+        return 100.0 if body is not None and math.dist(p.pos, body) < (FAR if fleeing else TOO_CLOSE) else 0.0
 
     def act(self, p, a):
         if p.me["in_vent"] > 0.5:
@@ -296,6 +323,9 @@ class FakeTask(Goal):
     def score(self, p):
         return 30.0 if p.alive else 0.0
 
+    def _by_a_body(self, c: Console) -> bool:
+        return any(math.dist(c.pos, b) < TOO_CLOSE for b in self.bot.crime.bodies)
+
     def _prowling(self, p: Percept) -> bool:
         return self.bot.level.prowls and self.bot.kills and p.cooldowns["kill"] <= ALMOST_READY
 
@@ -303,7 +333,7 @@ class FakeTask(Goal):
         """The next console of its round of the ship: near, and in a room where it has not been for long."""
         been = {room: step for step, room in self.memory.own_rooms if step >= self.memory.round_start}       # the last time in each one
         here, body = self.memory.room_at(p.pos), self.bot.crime.pos if self.bot.crime.recent(p.step, 60) else None
-        spots = [c for c in self.plan.consoles if c.room not in ("Hallway", here) and c.pos not in self.visited[-6:] and (body is None or math.dist(c.pos, body) >= FAR)]
+        spots = [c for c in self.plan.consoles if c.room not in ("Hallway", here) and c.pos not in self.visited[-6:] and not self._by_a_body(c) and (body is None or math.dist(c.pos, body) >= FAR)]
         cost = {c.pos: self.bot.distance(p, c.pos) - min((p.step - been.get(c.room, -INF)) / SECOND, 60.0) for c in spots}       # a unit of walking for each second away
         best = min(spots, key=lambda c: cost[c.pos], default=None)
         return None if best is None or cost[best.pos] == INF else (best.types[0] if best.types else "", best)
@@ -312,6 +342,7 @@ class FakeTask(Goal):
         if self._prowling(p) and (beat := self._beat(p)) is not None:
             return beat
         spots = [(t.type, c) for t, c in self.bot.tasks.route(p)] or [(c.types[0], c) for c in self.plan.consoles if c.types and c.types[0] not in ("VentCleaning", "FixLights", "FixComms", "ResetReactor", "RestoreOxy")]
+        spots = [x for x in spots if not self._by_a_body(x[1])] or spots
         if self.bot.crime.recent(p.step, 60):                    # not next to the body it left, nor past it
             body = self.bot.crime.pos
             spots = [x for x in spots if math.dist(x[1].pos, body) >= FAR] or spots
