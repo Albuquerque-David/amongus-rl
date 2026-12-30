@@ -205,6 +205,7 @@ How it plans:
   between). `path_to_console` stops at 85% of the usable distance, then at 100%, then at the nearest walkable cell. A plain `find_path` to a console's position
   often fails, because consoles sit inside furniture: use `path_to_console`.
 - `Navigator` replans when you drift more than 0.6 units off the path or barely move for 14 steps, waits 12 steps before retrying a failed plan, slides along
-  wall corners and tries other directions when stuck, as a person would.
+  wall corners and tries other directions when stuck, as a person would. If it walks 8 units without leaving a 2-unit square, it is going round in circles: it tries again from other
+  places near, and after 10 times sets `failed`, so that your code can pick another destination.
 - Not modelled in the paths: doors closed by a sabotage (the grid has them open; vision does take them into account) and vents as shortcuts. Ghosts need no path: they fly straight over walls inside
   `ghost_bounds`.

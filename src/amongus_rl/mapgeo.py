@@ -567,6 +567,13 @@ class Navigator:
         self._wiggles = 0
         self._moves: list[int] = []   # the last steps to the goal, worked out one by one (see `_final_moves`)
         self._closest: tuple[float, float] | None = None   # where those steps end, when no step lands exactly where the walk may stop
+        self.circle_walk = 8.0     # walking this far without leaving a square `circle_size` units wide is going round in circles, whatever the pattern
+        self.circle_size = 2.0
+        self.circle_steps = 150    # the same for this many steps, however little it moved
+        self.give_up = 10          # times it tries again from somewhere else near before it says there is no way
+        self._trail: list[tuple[float, float]] = []
+        self._trail_length = 0.0
+        self._circles = 0
         self._rng = np.random.default_rng(0)
 
     def set_goal(self, goal: tuple[float, float], radius: float = 0.0, need_los: bool = False, y_below: float | None = None) -> bool:
@@ -575,6 +582,7 @@ class Navigator:
         self.failed, self._fail_steps = False, 0
         self._wiggle = self._wiggles = 0
         self._moves, self._closest = [], None
+        self._trail, self._trail_length, self._circles = [], 0.0, 0
         return True
 
     def _plan(self, pos: tuple[float, float]) -> bool:
@@ -596,6 +604,12 @@ class Navigator:
             if self._fail_steps < self.retry_after:
                 return 0, False
             self.failed, self._fail_steps = False, 0
+        if self._circling(pos):
+            self._circles += 1
+            if self._circles % self.give_up == 0:                # it does not get there from here: the caller may choose another place, or insist
+                self.failed, self.path = True, None
+                return 0, False
+            self._moves = self._detour(pos, 0.4, steps=8)
         if self._moves:
             return self._moves.pop(0), False
         h = self._hist
@@ -627,6 +641,17 @@ class Navigator:
             self._wiggle -= 1
             return self._other_move(dx, dy), False
         return self._safe_move(pos, dx, dy), False
+
+    def _circling(self, pos: tuple[float, float]) -> bool:
+        """It has walked `circle_walk` units (or spent `circle_steps` steps) around the same spot; then it starts measuring again."""
+        if self._trail:
+            self._trail_length += math.dist(self._trail[-1], pos)
+        self._trail.append(pos)
+        if self._trail_length < self.circle_walk and len(self._trail) < self.circle_steps:
+            return False
+        xs, ys = zip(*self._trail)
+        self._trail, self._trail_length = [], 0.0
+        return max(max(xs) - min(xs), max(ys) - min(ys)) < self.circle_size
 
     def _arrived(self, pos: tuple[float, float]) -> bool:
         """`pos` is a place where the walk may stop."""

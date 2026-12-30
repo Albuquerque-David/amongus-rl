@@ -383,3 +383,27 @@ def test_navigator_does_not_go_back_and_forth_next_to_its_goal():
     starts = [(x / 7 + 1.5, y / 5 + 5.6) for x in range(0, 55, 5) for y in range(12)]
     late = [s for s in starts if walk_to(geo, s, console, 0.85, 0.4167) is None]
     assert not late, f"never arrived from {len(late)} of {len(starts)} places: {late[:5]}"
+
+
+@pytest.mark.parametrize("stride", [0.15, 0.4167])
+def test_navigator_never_walks_in_circles_for_ever(stride):
+    """The game stops the player a little before the map says the floor ends, and from there the goal is out of reach: it tries from other places near and then says so."""
+    geo = make_geo(res=0.1)
+    real = make_geo(res=0.1)
+    real.walkable = real.walkable.copy()
+    real.walkable[int(round((8.7 - real.bounds[1]) / real.res)):, :] = False
+    for start in ((2.0, 6.0), (5.3, 7.1), (8.2, 5.7)):
+        nav = Navigator(geo)
+        nav.set_goal((7.0, 9.7), 0.85)
+        pos, failed = start, False
+        for _ in range(3000):
+            move, there = nav.step(pos)
+            assert not there
+            failed = failed or nav.failed
+            if failed:
+                break
+            for _ in range(5):
+                a = (move - 1) * math.pi / 4
+                dx, dy = (math.sin(a) * stride / 5, math.cos(a) * stride / 5) if move else (0.0, 0.0)
+                pos = next((q for q in ((pos[0] + dx, pos[1] + dy), (pos[0] + dx, pos[1]), (pos[0], pos[1] + dy)) if real.is_walkable(*q)), pos)
+        assert failed
