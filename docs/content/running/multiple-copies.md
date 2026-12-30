@@ -55,12 +55,12 @@ With `exclusive=False`:
 
 ```bash
 uv run --extra train --extra viz --extra tb python examples/train_ppo.py --preset poc --envs 4
-uv run --extra train python scripts/watch_parallel.py --model measurements/training/ppo/ppo_final --preset poc --copies 4
+uv run --extra train python scripts/watch_parallel.py --model measurements/training/ppo/ppo_final --copies 4
 ```
 
 - `examples/train_ppo.py --envs N` opens N `headless` copies on ports `--port` to `--port + N - 1` (copy 0 in the game's own prefix) and trains PPO with one
-  Stable-Baselines3 `SubprocVecEnv` worker per copy. `--n-steps` is the total per update, split between the copies. Periodic evaluation and per-part timing are
-  off with more than one copy. Details in [PPO example](../training/ppo-example.md).
+  Stable-Baselines3 `SubprocVecEnv` worker per copy. `--n-steps` is the total per update, split between the copies. The evaluations are split between
+  the copies too; per-part timing is off with more than one copy. Details in [PPO example](../training/ppo-example.md).
 - `scripts/watch_parallel.py` lets a saved policy play in N `small` windows (640x360), tiled in two columns when `wmctrl` is installed. Nothing is learned.
   It needs an unlocked X11 screen and closes the games at the end.
 
@@ -69,12 +69,11 @@ uv run --extra train python scripts/watch_parallel.py --model measurements/train
 | `--model` | required | a file saved by `examples/train_ppo.py`, without `.zip` |
 | `--copies` | `4` | number of copies |
 | `--episodes` | `1` | episodes per copy |
-| `--steps` | `600` | steps per episode |
+| `--max-cycles`, `--time-scale` | as in training | steps per episode and game speed |
 | `--seed` | `1000` | first seed |
 | `--pace` | `0.0` | extra pause (s) after every step, to make it easier to watch |
 | `--origin` | `40,40` | position of the top-left window on the screen |
-| `--preset` | `none` | `poc` or `nohint`: the environment options of that training preset |
-| `--hint`, `--no-close`, `--task-use-only`, `--ship-view` | as in training | the environment options; they must match the training ([PPO example](../training/ppo-example.md#evaluating-and-watching-a-policy)) |
+| `--preset`, `--hint`, `--no-close`, `--task-use-only`, `--ship-view`, `--ticks` | as in training | the environment options, read from the model's `run_config.json`; only a model without that file needs them ([PPO example](../training/ppo-example.md#evaluating-and-watching-a-policy)) |
 | `--deterministic` | off | pick the policy's most likely action |
 
 ## How far it scales

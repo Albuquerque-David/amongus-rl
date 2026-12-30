@@ -15,6 +15,8 @@ The aids are opt-in:
             away from the console and is punished; `walk` is the walking distance around the walls (the map's distance field). Either way it is a TRAINING signal only: the agent does not see it
 """
 
+import copy
+import json
 import math
 import time
 import zipfile
@@ -31,6 +33,7 @@ from amongus_rl.mapgeo import MapGeometry, Navigator
 from amongus_rl.playerbot import PlayerBot
 
 AGENT = "player_0"
+EVAL_TASKS = Path(__file__).with_name("eval_tasks.json")   # the task lists of the evaluations (see `load_eval_tasks`)
 N_MOVES = 9                # stand still + the 8 directions
 N_ACTIONS = 27             # N_MOVES x {nothing, use, close}; action k is movement k % 9 with button k // 9 (0 nothing, 1 `use`, 2 `close`)
 IMAGE_KEYS = ("map", "minimap", "ship")   # the observation's images (`ship` only when asked for): a CNN reads each one (they are not mixed into the flat vector)
@@ -258,6 +261,17 @@ class CrewTaskEnv(gym.Env):
         self.inner.env.lab.set_roles({AGENT: "Crewmate"}, attempts=3)
         self._idle()
 
+    def _give_tasks(self, tasks: list[dict], attempts: int = 3) -> None:
+        """The lab shortcut `set_tasks`: exactly these tasks (`type_id` and `type` of each one, as `env.lab.tasks` reports them) instead of the ones the game drew."""
+        lab, want = self.inner.env.lab, sorted(t["type"] for t in tasks)
+        for _ in range(attempts):
+            lab.set_tasks(AGENT, [t["type_id"] for t in tasks])
+            self._idle()
+            have = sorted(t["type"] for t in lab.tasks(AGENT, max_age=0) if t.get("type_id", -1) >= 0)
+            if have == want:
+                return
+        raise RuntimeError(f"the game did not take the task list: asked for {want}, got {have}. The numbers belong to one version of the game: draw the lists again (examples/draw_eval_tasks.py)")
+
     def _idle(self, steps: int = 6) -> None:
         """Steps doing nothing, so that the game applies an admin change (it does on its next ticks), and keeps the agent's last raw observation."""
         for _ in range(steps):
@@ -280,6 +294,8 @@ class CrewTaskEnv(gym.Env):
         self.inner.env.max_cycles = self._base_cycles
         self._raw, info = self.inner.reset(seed=seed)
         self._force_crew()
+        if options and options.get("tasks"):
+            self._give_tasks(options["tasks"])
         self._spawn_near_console()
         # The set-up steps above (forcing the role, the curriculum's teleport) also count as game ticks: give the episode that many more so it lasts `max_cycles` steps of the AGENT, always
         # the same. Otherwise episodes with a teleport are shorter, several copies of the game fall out of step and one copy's reset makes the others wait for it.
@@ -398,26 +414,89 @@ class ModelPolicy:
         return int(action)
 
 
-def run_episodes(env: CrewTaskEnv, policy, n: int, label: str, log) -> list[dict]:
-    """`policy(env, flat_obs) -> int` (with a `reset()` method if it keeps a memory: called at the start of every episode). Returns one record per episode."""
-    out = []
-    for ep in range(n):
-        obs, _ = env.reset(seed=1000 + ep)
-        if hasattr(policy, "reset"):
-            policy.reset()
-        scripted = env.scripted() if label == "scripted" else None
-        env.unfiltered = scripted is not None
-        total, steps, uses = 0.0, 0, 0
-        while True:
-            a = to_discrete(scripted.act(env._raw)) if scripted is not None else policy(env, obs)
-            uses += int(presses_use(a))
+class EpisodePlayer:
+    """Plays whole episodes on one environment, one step per call, so that several copies of the game can play at the same time. Always at the game's normal start: the curriculum is for training."""
+
+    def __init__(self, env: CrewTaskEnv):
+        self.env = env
+
+    def start(self, job: dict) -> np.ndarray:
+        """Starts the episode `job`: its `seed`, its `tasks` (None = the game's own draw) and whether the reference bot plays it (`scripted`). Returns the first observation."""
+        env, self.job = self.env, job
+        radius, env.spawn_radius = env.spawn_radius, None
+        try:
+            obs, _ = env.reset(seed=job["seed"], options={"tasks": job.get("tasks")})
+        finally:
+            env.spawn_radius = radius
+        self.bot = env.scripted() if job.get("scripted") else None
+        self.total, self.steps, self.uses = 0.0, 0, 0
+        return obs
+
+    def step(self, action: int | None) -> tuple[np.ndarray, dict | None]:
+        """One step (the bot chooses its own action). Returns the observation and, at the end of the episode, its record."""
+        env = self.env
+        env.unfiltered = self.bot is not None
+        try:
+            a = to_discrete(self.bot.act(env._raw)) if self.bot is not None else int(action)
             obs, r, term, trunc, info = env.step(a)
-            total, steps = total + r, steps + 1
-            if term or trunc:
-                break
-        rec = {"label": label, "episode": ep, "tasks_done": int(info["tasks_done"]), "progress": float(info["progress"]), "shaped_return": round(total, 3), "steps": steps, "use_presses": uses, **{k: round(float(v), 3) for k, v in info.get("diag", {}).items() if k != "use_presses"}}
-        out.append(rec)
-        log(f"[{label}] episode {ep + 1}/{n}: tasks {rec['tasks_done']}, task progress {rec['progress']:.2f}, shaped return {rec['shaped_return']:+.2f}, use pressed {uses} times")
-    return out
+        finally:
+            env.unfiltered = False   # the training that follows on this environment is the learner's again
+        self.uses += int(presses_use(a))
+        self.total, self.steps = self.total + r, self.steps + 1
+        if not (term or trunc):
+            return obs, None
+        return obs, {"episode": self.job["episode"], "task_list": self.job.get("task_list"), "tasks_done": int(info["tasks_done"]), "progress": float(info["progress"]), "shaped_return": round(self.total, 3),
+                     "steps": self.steps, "use_presses": self.uses, **{k: round(float(v), 3) for k, v in info.get("diag", {}).items() if k != "use_presses"}}
 
 
+class LocalCopies:
+    """The copies of the game `run_episodes` plays on, when their environments live in this process."""
+
+    def __init__(self, envs: list[CrewTaskEnv]):
+        self.players = [EpisodePlayer(e) for e in envs]
+        self.n, self.action_space = len(envs), envs[0].action_space
+
+    def start(self, jobs: list[dict | None]) -> list:
+        return [None if j is None else p.start(j) for p, j in zip(self.players, jobs)]
+
+    def step(self, actions: list, playing: list[bool]) -> list:
+        return [p.step(a) if on else (None, None) for p, a, on in zip(self.players, actions, playing)]
+
+
+def load_eval_tasks(path: Path = EVAL_TASKS) -> list[list[dict]]:
+    """The fixed task lists of the evaluations: drawn once by the game itself (`draw_eval_tasks.py`), then given to every policy."""
+    if not Path(path).exists():
+        raise SystemExit(f"{Path(path).name} does not exist yet: draw the lists with examples/draw_eval_tasks.py")
+    return json.loads(Path(path).read_text(encoding="utf-8"))["lists"]
+
+
+def run_episodes(where, policy, n: int, label: str, log, tasks: list[list[dict]] | None = None) -> list[dict]:
+    """Plays `n` episodes at the normal start of the game and returns one record per episode. `where`: a `CrewTaskEnv`, or copies of the game that play at the same time (`LocalCopies`, or
+    `WorkerCopies` of train_ppo.py). `policy(where, flat_obs) -> int`, with a `reset()` method if it keeps a memory; None = the scripted bot.
+    `tasks`: fixed task lists, episode k gets list k (then around again), so that every policy faces the same tasks (lab shortcut `set_tasks`); None = whatever the game draws."""
+    copies = where if hasattr(where, "start") else LocalCopies([where])
+    copies.action_space.seed(1000)   # the random policy: the same sequence of actions in every evaluation
+    records: list[dict] = []
+    for first in range(0, n, copies.n):
+        jobs: list[dict | None] = [{"episode": ep, "seed": 1000 + ep, "scripted": policy is None, "task_list": ep % len(tasks) if tasks else None, "tasks": tasks[ep % len(tasks)] if tasks else None}
+                                   for ep in range(first, min(first + copies.n, n))]
+        jobs += [None] * (copies.n - len(jobs))
+        obs = copies.start(jobs)
+        minds = [copy.copy(policy) for _ in jobs]   # one memory per copy
+        for m in minds:
+            if hasattr(m, "reset"):
+                m.reset()
+        playing = [j is not None for j in jobs]
+        done: list[dict | None] = [None] * copies.n
+        while any(playing):
+            actions = [m(copies, o) if on and policy is not None else None for m, o, on in zip(minds, obs, playing)]
+            for k, (o, rec) in enumerate(copies.step(actions, playing)):
+                if playing[k]:
+                    obs[k] = o
+                    if rec is not None:
+                        done[k], playing[k] = dict(rec, label=label), False
+        for rec in done:
+            if rec is not None:
+                records.append(rec)
+                log(f"[{label}] episode {rec['episode'] + 1}/{n}: tasks {rec['tasks_done']}, task progress {rec['progress']:.2f}, shaped return {rec['shaped_return']:+.2f}, use pressed {rec['use_presses']} times")
+    return records

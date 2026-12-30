@@ -35,18 +35,20 @@ uv run --extra train --extra viz --extra tb python examples/train_ppo.py --hours
 uv run --extra train --extra viz --extra tb python examples/train_ppo.py --preset poc --envs 4 --hours 4                        # with the GPS hint: four copies of the game, about 4 hours
 uv run --extra train --extra viz --extra tb python examples/train_ppo.py --preset nohint --envs 4 --hours 24 --seed 1           # no helpers: no GPS hint, no curriculum
 uv run --extra tb tensorboard --logdir measurements/training/ppo/tb                                                             # follow it while it trains
-uv run --extra train python examples/eval_ppo.py --model measurements/training/ppo/ppo_final --preset poc --episodes 20         # same --preset as the training
+uv run --extra train python examples/eval_ppo.py --model measurements/training/ppo/ppo_final --episodes 20 --envs 4             # evaluate it again
 ```
 
 Give each run its own `--out` folder: `episodes.jsonl` and `log.txt` are appended to, and `--resume` continues whatever checkpoint the folder holds.
 
 A run does, in order (everything goes to `--out`, by default `measurements/training/ppo/`):
 
+Before that it writes `run_config.json`: the options, the seed and the versions of the game, the mod and the code (see [Outputs](#outputs)).
+
 1. **Baselines:** a random policy and a scripted [`PlayerBot`](../bots/bots.md#playerbot) at level `hard` play `--episodes-baseline` episodes each as the agent. `PlayerBot` sees
    what the agent sees, plus the map's floor plan.
-2. **Training** for `--hours`, with verified checkpoints every `--chunk` steps and TensorBoard curves. If a game dies, the script restarts it and goes on (see
+2. **Training** for `--hours`, or until `--total-steps`, with verified checkpoints every `--chunk` steps and TensorBoard curves. If a game dies, the script restarts it and goes on (see
    [Checkpoints, crashes and `--resume`](#checkpoints-crashes-and---resume) for when that fails).
-3. **Evaluation** of the trained policy at the normal start of the game, on the same seeds as the baselines: deterministic, then sampling from the policy, then the random
+3. **Evaluation** of the trained policy at the normal start of the game, played like the baselines: deterministic, then sampling from the policy, then the random
    policy again.
 4. **Report:** `REPORT.md`, a learning curve and the raw results.
 
@@ -113,8 +115,7 @@ agent does not need to open the map and remember it. It gets its own small CNN i
 
 It is off by default and no preset turns it on.
 
-`examples/eval_ppo.py` and `scripts/watch_parallel.py` take the same `--ship-view`, and it must match the training: a model trained with it
-has a different input size.
+A model trained with it has a different input size. `examples/eval_ppo.py` and `scripts/watch_parallel.py` read the choice from the run's `run_config.json`.
 
 ## Learning helpers
 
@@ -184,6 +185,7 @@ and without the skip the approach term would take back most of the task's reward
 |---|---|---|
 | `--preset` | `none` | `poc`: the proof of concept with the GPS hint; `nohint`: learning with no hint (both above) |
 | `--hours` | 6.0 | training time budget (with `--resume`, the total over all the runs) |
+| `--total-steps` | 0 | train until the model has done this many steps, however long it takes; `--hours` is then ignored. Rounded up to a whole PPO update; with `--resume` it counts the steps already done. Use it to compare runs: hours depend on the machine. 0 = use `--hours` |
 | `--max-cycles` | 600 | steps per episode |
 | `--time-scale` | 8.0 | game speed |
 | `--ticks` | 5 | physics ticks per step (5 = 1/6 s of game time; more ticks cover more game time per step). See [Time](../running/time.md) |
@@ -203,7 +205,7 @@ and without the skip the approach term would take back most of the task's reward
 | `--target-kl` | none | stop a round of epochs early when the approximate KL between the old and the new policy passes this value |
 | `--level-metric` | `progress` | what passes a level: `progress` (0.2 of a task) or `tasks` (a whole task) |
 | `--mix-normal` | 0.0 | with the curriculum, fraction of episodes at the normal start anyway |
-| `--eval-every` | 0 | every N training steps, play a few episodes at the normal start, sampling from the policy, and log them (one copy of the game only); 0 = off |
+| `--eval-every` | 0 | every N training steps, play a few episodes at the normal start, sampling from the policy, and log them (its time does not count as training time); 0 = off |
 | `--eval-small` | 4 | episodes per periodic evaluation |
 | `--ship-view` | none | `centered` or `fixed`: adds the environment's `ship` observation (see [A whole-ship view](#a-whole-ship-view)) |
 | `--lstm` | off | a policy with memory (RecurrentPPO) |
@@ -218,6 +220,7 @@ and without the skip the approach term would take back most of the task's reward
 | `--epochs` | 6 | PPO passes over each batch |
 | `--episodes-baseline` | 4 | episodes of each baseline |
 | `--episodes-eval` | 6 | episodes of each final evaluation |
+| `--eval-tasks` | `game` | the tasks of every evaluation episode, the baselines' included: `game` = the game's own draw; `fixed` = the same lists for every policy (see [Evaluating and watching a policy](#evaluating-and-watching-a-policy)) |
 | `--chunk` | 6000 | training steps between checkpoints |
 | `--envs` | 1 | copies of the game to train on at once |
 | `--out` | `measurements/training/ppo` | output folder |
@@ -231,8 +234,8 @@ The other PPO settings are fixed: discount 0.99, GAE lambda 0.95, clip range 0.2
 and closes the copies itself; what they need (about 0.4 GB of disk per extra copy, Linux) is in [Several copies of the game](../running/multiple-copies.md).
 
 - `--n-steps` is the total per update, split between the copies, so an update sees as many steps as with one copy.
-- The periodic evaluation (`--eval-every`) and the "where the time went" breakdown of the report are off with more than one copy.
-- The final evaluation runs on the first copy.
+- The baselines, the periodic evaluation (`--eval-every`) and the final evaluation are split between the copies too.
+- The "where the time went" breakdown of the report is off with more than one copy.
 
 ## Checkpoints, crashes and `--resume`
 
@@ -245,17 +248,21 @@ and closes the copies itself; what they need (about 0.4 GB of disk per extra cop
   8 recoveries in one hour; then run the same command with `--resume`.
 - `--resume` continues from `ppo_good.zip`: the model, the curriculum level and the hours already trained. Run the same command again with `--resume` added (keep
   `--lstm` if you used it). If there is no checkpoint yet it starts from scratch, so the same command works for the first start and after a crash.
-- A resumed run skips the baselines, keeps its TensorBoard run name (so its curve stays in one piece), and the model keeps the PPO settings it was saved with.
+- A run cannot be resumed with other options that change the problem (`--hint`, `--no-close`, `--task-use-only`, `--ship-view`, `--ticks`): the script compares them with
+  `run_config.json` and stops.
+- If a game dies during the final evaluation, the model and the report are still written; run `examples/eval_ppo.py` for the evaluation.
+- A resumed run does not play the baselines again (the report takes them from `baselines.json`), keeps its TensorBoard run name (so its curve stays in one piece), and the model keeps the PPO settings it was saved with.
 
 ## Outputs
 
 | File in `--out` | What it holds |
 |---|---|
-| `REPORT.md` | the evaluation table (tasks per episode: mean, max, median, distribution; task progress; shaped return; `use` presses), the periodic evaluations, throughput and where the time went, the curriculum's final level, the learning curve |
+| `REPORT.md` | the evaluation table (tasks per episode: mean with a 95% interval, max, median, distribution; task progress; median step of the first task; shaped return; `use` presses), the periodic evaluations, throughput and where the time went, the curriculum's final level, the learning curve |
+| `run_config.json` | what the policy was trained with: the environment options, the PPO options, the seed, the number of copies, the mod's settings and the assistance, the versions of the game, the mod, this package and the learning libraries, and the commit of the code. For a resumed run, also the versions it had before |
 | `learning_curve.html`, `learning_curve.png` | tasks done and shaped return per training episode, with moving averages (if the PNG cannot be written, `REPORT.md` says why) |
 | `episodes.jsonl` | one line per training episode: `timesteps`, `wall_s`, `return` (shaped), `length`, `tasks_done`, `progress`, `spawn_radius` (0 = normal start), `near_frac`, `use_presses`, `use_ignored`, `first_task_step`, `mean_dist` |
 | `evals.jsonl` | one line per periodic evaluation: `timesteps`, mean `tasks_done`, `progress`, `shaped_return`, `near_frac`, `mean_dist`, `use_presses`, and `tasks_list`, `tasks_max` |
-| `results.json` | every evaluation episode of the baselines and the trained policy |
+| `results.json`, `baselines.json` | every evaluation episode of the baselines and the trained policy; the baselines alone, for `--resume` |
 | `tb/` | TensorBoard, one run per training, named after the preset, the seed and the start time: `<preset>[_lstm]_s<seed>_<YYYYMMDD-HHMM>_0` (for example `nohint_s1_20261218-0930_0`; Stable-Baselines3 adds the `_0`). Stable-Baselines3's tags (`rollout/ep_rew_mean` is the shaped return) plus `amongus/tasks_done`, `amongus/task_progress`, `amongus/spawn_radius` and, with periodic evaluation, `eval/tasks_done`, `eval/task_progress` |
 | `ppo_final.zip` | the trained model |
 | `ppo_good.zip`, `checkpoint.json` | the last good checkpoint, for `--resume` (`checkpoint.json` also keeps the TensorBoard run name) |
@@ -266,26 +273,35 @@ and closes the copies itself; what they need (about 0.4 GB of disk per extra cop
 
 ## Evaluating and watching a policy
 
-Pass the same environment options the policy was trained with: the same `--preset`, or the same `--hint`, `--no-close`, `--task-use-only` and `--ship-view`
-(`--hint`, `--no-close` and `--ship-view` change the size of the model's input or output, so a mismatch fails). Give the model path without `.zip`.
+Both scripts take the environment options from the `run_config.json` next to the model, so no option is needed, and they refuse a flag that contradicts it. For a model without
+that file (trained before v0.2.0) pass the options of its training: the same `--preset`, or the same single flags.
 
 ```bash
-uv run --extra train python examples/eval_ppo.py --model measurements/training/ppo/ppo_final --preset poc --episodes 20
-uv run --extra train python scripts/watch_parallel.py --model measurements/training/ppo/ppo_final --preset poc --copies 4
+uv run --extra train python examples/eval_ppo.py --model measurements/training/ppo/ppo_final --episodes 20 --envs 4
+uv run --extra train python scripts/watch_parallel.py --model measurements/training/ppo/ppo_final --copies 4
 ```
 
-`examples/eval_ppo.py` plays the trained policy (sampling, then deterministic), a random policy and the scripted `PlayerBot` (level `hard`) at the normal start, on the same seeds. It
-writes `<model>_eval.json` and `<model>_eval.md` (tasks per episode: mean and standard error, max, median, distribution; task progress; median step of the first task)
-and closes the game. It opens the game itself (`headless`) and runs at speed 8 with 5 ticks per step.
+`examples/eval_ppo.py` plays the trained policy (sampling, then deterministic), a random policy and the scripted `PlayerBot` (level `hard`) at the normal start. It
+opens the games itself (`headless`), writes `<model>_eval.json` (options, versions, every episode) and `<model>_eval.md` (the same table as the report), and closes them. It
+warns when the game, the mod or this package is not the version the policy was trained on.
+
+**Same conditions, not same matches.** The real game takes no seed: two episodes are never the same match. What can be repeated is the task list. With `--eval-tasks fixed`,
+episode `k` of every policy gets list `k` of `examples/eval_tasks.json`, so no policy is lucky with easier tasks. `examples/draw_eval_tasks.py` makes that file: the lists are
+ones the game itself drew, given back with the lab shortcut `set_tasks` (so a result has to say it used it). The lists belong to one version of the game; draw them again after an
+update that changes them. Without the flag the game draws the tasks of every episode.
+
+**What the interval means.** The 95% interval is a bootstrap over the episodes of one policy. More episodes make it narrower, but it says nothing about how much the result would
+change if the training were repeated. To compare algorithms or options, train several seeds of each and treat each trained policy as one sample.
 
 | Flag | Default | What it does |
 |---|---|---|
 | `--model` | required | a model saved by `train_ppo.py` (PPO or RecurrentPPO) |
 | `--episodes` | 20 | episodes per policy |
-| `--max-cycles` | 600 | steps per episode |
-| `--preset` | `none` | `poc` or `nohint`: sets `--hint`, `--no-close`, `--task-use-only` and `--step-reward` as that training preset does |
-| `--hint`, `--no-close`, `--task-use-only`, `--step-reward`, `--part-reward` | as in training | the environment options |
-| `--ship-view` | none | `centered` or `fixed`; must match the training |
+| `--envs` | 1 | copies of the game to play on at once |
+| `--eval-tasks` | `game` | `game` (the game's own draw) or `fixed` (the lists of `examples/eval_tasks.json`) |
+| `--max-cycles`, `--time-scale` | as in training | steps per episode and game speed |
+| `--preset` | none | only for a model without `run_config.json`: `poc` or `nohint`, the environment options of that training preset |
+| `--hint`, `--no-close`, `--task-use-only`, `--ship-view`, `--ticks` | as in training | only needed for a model without `run_config.json` |
 | `--skip-baselines` | off | only the trained policy |
 | `--port` | 7777 | the mod's port |
 
@@ -309,5 +325,8 @@ X11 screen and uses ports 7777 and up; its options are in [Several copies of the
 |---|---|
 | `examples/train_ppo.py` | the training script: baselines, training, recovery, checkpoints, evaluation, report |
 | `examples/crew_task_env.py` | `CrewTaskEnv`, the learning problem as a Gymnasium environment (flat observation, `Discrete` actions, shaped reward, helpers, curriculum); `run_episodes`, `ModelPolicy` and `load_model` (loads PPO or RecurrentPPO) |
+| `examples/eval_stats.py` | the numbers of every evaluation table: mean, bootstrap interval, distribution |
+| `examples/run_config.py` | `run_config.json`: saving, reading and checking the options of a run |
+| `examples/draw_eval_tasks.py` | draws the fixed task lists of the evaluations, with the game's own draw |
 | `examples/map_extractor.py` | `MapExtractor`, the features extractor (a CNN per image) |
 | `examples/eval_ppo.py` | the evaluation of a saved policy against the baselines |
