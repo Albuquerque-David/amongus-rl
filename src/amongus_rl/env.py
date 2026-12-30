@@ -23,7 +23,7 @@ import functools
 import time
 import warnings
 from pathlib import Path
-from typing import Any, Mapping, Sequence
+from typing import TYPE_CHECKING, Any, Mapping, Sequence
 
 import numpy as np
 from gymnasium import spaces
@@ -68,6 +68,9 @@ from .metrics import EpisodeMetrics, episode_info
 from .names import resolve_names
 from .recorder import MatchRecorder
 from .rewards import FACT_TERMS, FEATURE_TERMS, RewardTracker, check_names
+
+if TYPE_CHECKING:
+    from .lab import Lab
 
 
 class AmongUsParallelEnv(ParallelEnv):
@@ -208,6 +211,7 @@ class AmongUsParallelEnv(ParallelEnv):
         self._state: dict[str, Any] | None = None
         self._renderer = None
         self._tasks_cache: tuple[int, tuple[int, ...], list[dict[str, Any]]] | None = None
+        self._lab: Lab | None = None   # see `lab`
         self._episode_running = False  # there were steps and the episode did not finish (truncated or reset midway): the game's match is still running
         self._metrics = EpisodeMetrics(self.possible_agents, self.actions)  # per-episode metrics
         self.metrics_sink = metrics_sink  # callable that receives each episode's record (e.g. metrics.MetricsLogger)
@@ -343,11 +347,26 @@ class AmongUsParallelEnv(ParallelEnv):
             raise RuntimeError("the `pixels` observation does not exist with the game without graphics (`-batchmode -nographics`: there is no image to read). Use `pixels=None` (`ui`, `map` and the virtual mouse work) "
                                "or open the game in `window`, `small` or `offscreen` mode (scripts/launch_game.py)")
 
+    @property
+    def lab(self) -> "Lab":
+        """Lab shortcuts for tests, demos and training helpers (`teleport`, `set_roles`, `set_tasks`...) and the raw game state: things a player can neither do nor see. The environment
+        itself never uses them. See `lab.Lab`."""
+        if self._lab is None:
+            from .lab import Lab
+
+            self._lab = Lab(self)
+        return self._lab
+
     def progress(self) -> dict[str, int]:
         """Live objectives of the current match, for dashboards: tasks done/total over all players and how many are alive. Read-only."""
         players = (self._state or {}).get("players", [])
         return {"tasks_done": sum(int(p.get("tasks_done", 0)) for p in players), "tasks_total": sum(int(p.get("tasks_total", 0)) for p in players),
                 "alive": sum(1 for p in players if p.get("alive")), "players": len(players)}
+
+    def versions(self) -> dict[str, str]:
+        """The versions of the game and of the mod, as the mod reports them (connecting to it if needed)."""
+        self._connect()
+        return {k: str(self._mod_info[k]) for k in ("game_version", "mod_version") if k in self._mod_info}
 
     @property
     def graphics(self) -> dict:

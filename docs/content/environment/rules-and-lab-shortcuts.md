@@ -50,7 +50,8 @@ env = amongus_v1.parallel_env(num_players=7, mod_address=("127.0.0.1", 7777), au
 
 ### Commands
 
-These are admin operations that your code sends to the mod; the environment never sends them. Parameters are in [Mod protocol](../reference/protocol.md).
+These are admin operations that your code asks for; the environment never sends them. The ones an experiment needs most have a method in `env.lab`; the others go
+through `env.lab.command(op, ...)`, with the parameters in [Mod protocol](../reference/protocol.md).
 
 | Command | What it does |
 |---|---|
@@ -59,21 +60,31 @@ These are admin operations that your code sends to the mod; the environment neve
 | `complete_tasks` | completes all of a player's tasks through the game's task command (for example to unlock the Judge, who needs them done) |
 | `kill` | kills a player through the game's kill command without the game's checks (to test ghost roles) |
 | `teleport` | places a player's body at a position, or at the nearest free point if that one is inside a wall or furniture; it does not check that the point can be reached on foot |
-| `set_option` | switches a boolean room option, for example anonymous votes |
+| `set_option` | changes a room option of the match: one that is on or off, for example anonymous votes, or a number, for example the kill cooldown |
 | `spirit_lab` | delivers a Spirit Guide message to the local player through the game's own receiving path (there is only one game client to send one) |
 | `sabotage_probe` | reads the sabotage systems; with `system` and `byte` it also sends one raw system update (used to measure what each repair needs) |
 | `vote` | casts a vote through the game's vote command at any assistance level |
 
-The mod serves one connection at a time, so send them through the environment's own connection, as the examples do:
-
 ```python
-from amongus_rl.director import MatchDirector
-
-obs, infos = env.reset()
-MatchDirector(env._client).ensure_match(7, roles={"player_0": "Engineer"})   # forces the role and waits until the game applies it
-env._client.admin("teleport", player="player_3", pos=[-9.0, -7.3])           # game units, like the state's positions
-obs, rewards, terminations, truncations, infos = env.step({})                 # the game applies it on its next ticks
+obs, infos = env.reset()                                            # the shortcuts act on a running match
+env.lab.set_roles({"player_0": "Engineer"})                         # forces the role and waits until the game applies it
+env.lab.teleport("player_3", (-9.0, -7.3))                          # game units, like the state's positions
+env.lab.command("set_option", name="KillCooldown", value=25.0)      # any other operation of the mod
+obs, rewards, terminations, truncations, infos = env.step({})        # the game applies them on its next ticks
 ```
+
+| `env.lab` | What it is |
+|---|---|
+| `state` | the whole game state of the last step, hidden information included: for statistics, tests and rewards of your own, never for an agent |
+| `player(player)` | one player's entry in `state` |
+| `status()` | the state right now, asked of the game |
+| `tasks(player=None)` | the task list of a player, or everybody's; each task has its number on the map, `type_id` |
+| `set_roles(roles)` | forces roles and waits until the game applies them |
+| `set_tasks(player, tasks)` | gives a player exactly these tasks, by `type_id` or by type name. With the numbers that `tasks` gave in one match, another match gets the same tasks |
+| `teleport(player, pos)` | puts a player at a position |
+| `command(op, **params)` | any other operation; returns the mod's reply |
+
+With `env = amongus_v1.single_agent_env(...)` the environment that has `lab` is `env.env`.
 
 - In strict mode these commands let the game run until your next step (the same holds for the match director's operations); queries never do.
 - An observation from before the command is out of date until the next step.
