@@ -296,7 +296,21 @@ class FakeTask(Goal):
     def score(self, p):
         return 30.0 if p.alive else 0.0
 
+    def _prowling(self, p: Percept) -> bool:
+        return self.bot.level.prowls and self.bot.kills and p.cooldowns["kill"] <= ALMOST_READY
+
+    def _beat(self, p: Percept) -> tuple | None:
+        """The next console of its round of the ship: near, and in a room where it has not been for long."""
+        been = {room: step for step, room in self.memory.own_rooms if step >= self.memory.round_start}       # the last time in each one
+        here, body = self.memory.room_at(p.pos), self.bot.crime.pos if self.bot.crime.recent(p.step, 60) else None
+        spots = [c for c in self.plan.consoles if c.room not in ("Hallway", here) and c.pos not in self.visited[-6:] and (body is None or math.dist(c.pos, body) >= FAR)]
+        cost = {c.pos: self.bot.distance(p, c.pos) - min((p.step - been.get(c.room, -INF)) / SECOND, 60.0) for c in spots}       # a unit of walking for each second away
+        best = min(spots, key=lambda c: cost[c.pos], default=None)
+        return None if best is None or cost[best.pos] == INF else (best.types[0] if best.types else "", best)
+
     def _next(self, p: Percept) -> tuple | None:
+        if self._prowling(p) and (beat := self._beat(p)) is not None:
+            return beat
         spots = [(t.type, c) for t, c in self.bot.tasks.route(p)] or [(c.types[0], c) for c in self.plan.consoles if c.types and c.types[0] not in ("VentCleaning", "FixLights", "FixComms", "ResetReactor", "RestoreOxy")]
         if self.bot.crime.recent(p.step, 60):                    # not next to the body it left, nor past it
             body = self.bot.crime.pos
@@ -311,7 +325,7 @@ class FakeTask(Goal):
     def act(self, p, a):
         if self.until is not None:
             if self.bot.kills and p.cooldowns["kill"] <= 0.0:    # it can kill and nobody is around: it moves on sooner, to come across someone
-                self.until = min(self.until, self.arrived + 3 * SECOND)
+                self.until = min(self.until, self.arrived + (1 if self.bot.level.prowls else 3) * SECOND)
             if p.step >= self.until:
                 self.visited.append(self.goal[1].pos)
                 self.goal = self.until = None

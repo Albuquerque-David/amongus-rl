@@ -175,7 +175,13 @@ class Meeting:
         scapegoat = self.scapegoat(p)
         if scapegoat is not None:
             self.blamed = scapegoat
-            said.append(f"I saw {name(scapegoat)} near the body{_in(murder)}" if own else f"I think {name(scapegoat)} is suspicious")
+            victims = [k for k in self.new_dead if k != scapegoat]
+            if own:
+                said.append(f"I saw {name(scapegoat)} near the body{_in(murder)}")
+            elif victims and self.bot.level.lies == "clue":
+                said.append(f"I last saw {name(victims[-1])} with {name(scapegoat)}")
+            else:
+                said.append(f"I think {name(scapegoat)} is suspicious")
         if rooms:
             said.append(f"I was in {spoken(rooms[0])}")
         return _pack(said or ["I saw nothing"])
@@ -223,16 +229,19 @@ class Meeting:
             top = max(accused.values())
             pool = [k for k in ok if accused[k] == top]
             return pool[int(self.bot.rng.integers(len(pool)))] if top > 0 else None
-        level = self.bot.level
+        level, cleared = self.bot.level, set()
         if level.vote == "accused":
             scores = {k: float(accused[k]) + self.memory.suspicion(k, CERTAIN) for k in ok}
         else:
-            cleared = self.cleared() if level.vote == "alibis" else set()
+            cleared = self.cleared() if level.vote == "alibis" else cleared
             kinds = (*_TELLS, *CLAIMS) + (("contradiction",) if level.vote == "alibis" else ())
             scores = {k: self.memory.suspicion(k, CERTAIN if k in cleared else kinds) for k in ok}
         best = max(scores.values())
         pool = [k for k in ok if scores[k] == best]
         self.verdict = (pool[0], best)
+        if level.last_chance and len(ok) == 2:                                       # three left, so exactly one impostor: one more kill and the match is lost
+            pool = [k for k in pool if k not in cleared] or pool
+            return pool[int(self.bot.rng.integers(len(pool)))]
         return pool[int(self.bot.rng.integers(len(pool)))] if best >= level.threshold and (len(pool) == 1 or level.vote == "accused") else None
 
     # ---- each step

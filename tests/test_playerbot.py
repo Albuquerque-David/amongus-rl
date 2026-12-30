@@ -674,6 +674,19 @@ def test_an_impostor_votes_for_whoever_it_accused():
     assert s.votes == [first if first is not None else 3]
 
 
+def test_with_three_players_left_only_a_level_with_last_chance_votes_on_little_evidence():
+    for last_chance in (False, True):
+        s = Scene(dataclasses.replace(LEVELS["hard"], last_chance=last_chance), spots={0: CAF, 1: ELE, 2: ELE, 3: ELE, 4: ELE})
+        s.step(3)
+        for k in (2, 4):
+            s.players[k]["alive"] = False
+        s.meeting(reporter=3)
+        s.step(8)
+        s.say(3, "I think P1 is suspicious")
+        s.step(200)
+        assert s.votes == [1 if last_chance else None]
+
+
 def test_it_does_not_clear_someone_it_never_saw_however_short_the_round():
     s = Scene("hard", spots={0: CAF, 1: ELE, 2: ELE, 3: ELE, 4: (7, 4)})
     s.step(3)
@@ -681,6 +694,33 @@ def test_it_does_not_clear_someone_it_never_saw_however_short_the_round():
     s.meeting(reporter=3)
     s.step(8)
     assert s.bot.meeting.cleared() == {4}
+
+
+def test_an_impostor_may_blame_someone_with_a_made_up_clue():
+    said = set()
+    for lies in ("opinion", "clue"):
+        for seed in range(12):
+            s = Scene(dataclasses.replace(LEVELS["hard"], lies=lies), me=1, spots={1: (17, 5)}, seed=seed)
+            s.step(3)
+            s.players[2]["alive"] = False
+            s.meeting(reporter=4)
+            s.step(200)
+            clue = [k for k in (0, 3, 4) if any(f"I last saw P2 with P{k}" in t for t in s.said)]
+            assert not clue or (lies == "clue" and s.votes == clue)
+            said |= {lies} if clue else set()
+    assert said == {"clue"}
+
+
+def test_a_level_that_prowls_goes_round_the_rooms_when_it_can_kill_and_sees_nobody():
+    for prowls in (False, True):
+        s = Scene(dataclasses.replace(LEVELS["hard"], prowls=prowls), me=1, spots={0: ELE, 1: CAF, 2: ELE, 3: ELE, 4: ELE}, tasks=[("SubmitScan", "Cafeteria", 6, 6)])
+        s.players[1]["cooldowns"]["kill"] = 25.0
+        s.step(6)
+        assert s.bot.goal.goal is None or s.bot.goal._prowling(s.bot.memory._last) is False
+        s.players[1]["cooldowns"]["kill"] = 0.0
+        s.bot.goal.leave()
+        s.step(3)
+        assert s.bot.current == "fake task" and (s.bot.goal.goal[1].room != "Cafeteria") is prowls
 
 
 def test_it_gives_up_on_a_body_it_cannot_get_to():

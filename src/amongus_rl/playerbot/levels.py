@@ -22,6 +22,9 @@ class Level:
     vote: str                     # what it votes on: "accused" (whoever the chat accuses most) | "evidence" (what it saw, and the chat) | "alibis" (also alibis and contradictions)
     threshold: float              # suspicion from which it votes for someone instead of skipping
     listen: int                   # how long it reads the chat, once the voting opens, before it votes
+    prowls: bool = False          # impostor: ready to kill and with nobody in sight, it goes through the rooms it has not been in for longest (otherwise it goes on with its fake tasks)
+    lies: str = "opinion"         # impostor, blaming someone for a body it did not report: "opinion" ("X is suspicious") | "clue" ("I last saw the victim with X")
+    last_chance: bool = False     # crewmate: with three players left it votes for the most suspicious one instead of skipping, because one more kill ends the match
 
 
 LEVELS: dict[str, Level] = {
@@ -29,7 +32,7 @@ LEVELS: dict[str, Level] = {
     "normal": Level("normal", reaction=3, memory=60 * STEPS_PER_SECOND, company=True, stalks=True, witnesses="vent", vents=True, sabotages=("hunt", "lure", "slow"), self_report=("arrival",), vote="evidence",
                     threshold=3.0, listen=45),
     "hard": Level("hard", reaction=1, memory=None, company=True, stalks=True, witnesses="never", vents=True, sabotages=("hunt", "lure", "slow", "isolate"), self_report=("arrival", "blame"), vote="alibis",
-                  threshold=3.0, listen=60),
+                  threshold=3.0, listen=60, prowls=True, lies="clue", last_chance=True),
 }
 
 

@@ -197,7 +197,7 @@ A dead crewmate goes on with its tasks, flying straight to them.
 | escape | 100 | it is near a body, its own or somebody else's: it leaves by a vent (if the level uses them, one is near and no crewmate is in sight) or on foot, to a fake task far away |
 | kill | 95 | a crewmate is in reach and the level accepts the people around. A kill that wins the match needs no privacy |
 | hunt | 50 | at most a fifth of the kill cooldown is left: it goes after someone it saw in the last 20 s |
-| fake task | 30 | the rest of the time: it stands at the consoles of its fake task list for about as long as a task takes |
+| fake task | 30 | the rest of the time: it stands at the consoles of its fake task list for about as long as a task takes. `hard`, once it can kill, goes round the rooms where it has not been for longest instead, looking for someone |
 
 On the side, an impostor sabotages, always for a reason:
 
@@ -230,7 +230,7 @@ Reporting a body is never evidence.
 ### What it says
 
 It speaks for the first time 1 to 5 seconds after the meeting starts, plus its reaction time. The lines have a fixed form, so that the bots understand each other, and are
-the same at every level.
+the same at every level, except for one lie of the `hard` impostor.
 
 A **crewmate** says only what is true, in this order:
 
@@ -245,7 +245,7 @@ An **impostor** lies:
 
 1. If it reported its own kill: "I found a body in Electrical. I saw Dan near the body in Electrical".
 2. Otherwise it may accuse: "I think Dan is suspicious". It picks whoever was near its kill; else whoever is accused most in this meeting; else, half of the times,
-   a random player who has given no alibi. It never accuses another impostor.
+   a random player who has given no alibi. It never accuses another impostor. When somebody has died, `hard` makes up a clue instead, which weighs more: "I last saw Cleo with Dan".
 3. An alibi: a room it went through in the last minute, never the room of the body.
 
 Whoever is accused answers once: a crewmate "I was in Weapons. It was not me", an impostor "It was not me. Dan is lying".
@@ -262,8 +262,9 @@ everybody else has voted.
   too.
 - **`normal`** adds up the points of the table above and votes for the player with most, from 3 points; below that, or with two players tied, it skips. Opinions alone hardly ever
   reach 3 points: it wants something it saw, a witness, or several players with a clue against the same one.
-- **`hard`** does the same with two more checks. It compares what each player says about where it was with where it saw them, and it clears whoever it had in sight since the victims
-  were last seen: against those, only a kill or a vent it saw counts.
+- **`hard`** does the same with two more checks and one exception. It compares what each player says about where it was with where it saw them, and it clears whoever it had in sight since the victims
+  were last seen: against those, only a kill or a vent it saw counts. The exception: with three players left it always votes, for the most suspicious of the other two, because one
+  more kill ends the match.
 - **An impostor**, at any level, votes for the crewmate it accused itself. If it accused nobody it goes with the crowd: the crewmate accused by most other players, at random
   between equals; if there is none, it skips. It never votes for another impostor.
 
@@ -276,9 +277,11 @@ A level never gives the bot more information. One step is 1/6 s of game time.
 | looks at its goals again every | 6 steps | 3 steps | step |
 | remembers what it saw for | 20 s | 60 s | the whole match |
 | with its tasks done | walks around alone | stays with the others | stays with the others |
-| votes for | whoever the chat accuses most | whoever it has 3 points against | the same, and it checks alibis and clears whoever it had in sight |
+| votes for | whoever the chat accuses most | whoever it has 3 points against | the same, and it checks alibis and clears whoever it had in sight; with three players left, whoever is most suspicious |
 | reads the chat before it votes for | 2 s | 7.5 s | 10 s |
 | hunts | the nearest player | whoever is alone | whoever is alone |
+| can kill and sees nobody | goes on with its fake tasks | goes on with its fake tasks | goes round the rooms |
+| accuses someone, when another player reported the body, with | an opinion | an opinion | a made-up clue |
 | kills in front of a crewmate | sometimes, if there is only one | no | no |
 | kills when a crewmate has just gone out of sight nearby | yes | only with a vent next to it | only if it can report the body and blame that one player |
 | leaves by a vent | no | yes | yes |
