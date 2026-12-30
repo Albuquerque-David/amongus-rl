@@ -251,14 +251,14 @@ class Memory:
 
     def watched_during(self, k: int, start: int, end: int, gap: int = 12) -> bool:
         """The player was in sight from `start` to `end` with no break longer than `gap` steps: whatever happened elsewhere, it was not there."""
-        at = start
+        at, seen = start, False
         for s in self.sightings.get(k, []):
             if s.end < start or not self.recalls(s.end):
                 continue
             if s.start - at > gap:
                 return False
-            at = max(at, s.end)
-        return end - at <= gap
+            at, seen = max(at, s.end), True
+        return seen and end - at <= gap                          # never seen in that time: it proves nothing, however short the time was
 
     def recent_rooms(self, seconds: float = 30.0) -> list[str]:
         """The rooms it was in during the last `seconds` of the round, the latest first."""

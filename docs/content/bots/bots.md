@@ -181,7 +181,7 @@ hesitate between two. A goal acts at every step until another one wins.
 
 | Crewmate goal | Score | When |
 |---|---|---|
-| report | 110, or 90 | a body is in reach (110), or in sight and it walks there (90) |
+| report | 110, or 90 | a body is in reach (110), or in sight and it walks there (90; it gives up for 15 s if it cannot get there in 15 s) |
 | flee | 100 | someone it saw kill or use a vent is in sight, or was in the last 3 s |
 | repair | 85 at most | a sabotage is on. Reactor and oxygen: 80, one player per console. Lights and communications: more the closer it is and the longer they last, and 0 for 12 s after it sees someone at the console |
 | button | 70 | it saw who an impostor is, has not told a meeting yet and has no body to report: it calls an emergency meeting |

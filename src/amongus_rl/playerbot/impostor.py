@@ -167,9 +167,11 @@ class Escape(Goal):
         super().__init__(bot)
         self._goal: Console | None = None
         self._hops = 0
+        self._unreachable: set[Point] = set()
 
     def leave(self):
         self._goal, self._hops = None, 0
+        self._unreachable.clear()
 
     def _body(self, p: Percept) -> Point | None:
         crime = self.bot.crime
@@ -200,7 +202,10 @@ class Escape(Goal):
                 return
             if d > 0.4 and self.bot.walker.to_point(p, self.plan.vents[vent]["pos"], a, radius=0.4) == "going":
                 return
-        if self._goal is None or self.bot.walker.to_console(p, self._goal, a) != "going":
+        state = self.bot.walker.to_console(p, self._goal, a) if self._goal is not None else None
+        if state == "lost":
+            self._unreachable.add(self._goal.pos)
+        if state != "going":
             self._goal = self._hideout(p, body)
             if self._goal is not None:
                 self.bot.walker.to_console(p, self._goal, a)
@@ -209,7 +214,7 @@ class Escape(Goal):
         """A console of its fake tasks away from the body, the nearest one to it; with none, any console."""
         fakes = [c for _, c in self.bot.tasks.route(p)] or [c for c in self.plan.consoles if c.room != "Hallway"]
         for places in (fakes, self.plan.consoles):
-            far = [c for c in places if body is None or math.dist(c.pos, body) >= FAR]
+            far = [c for c in places if c.pos not in self._unreachable and (body is None or math.dist(c.pos, body) >= FAR)]
             if far:
                 return min(far, key=lambda c: self.bot.distance(p, c.pos))
         return None

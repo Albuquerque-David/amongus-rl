@@ -1,5 +1,6 @@
 """PlayerBot: memory, the goals of each role and the meeting, one behaviour per test, on a small made-up ship seen through the environment's real observation code."""
 
+import dataclasses
 import math
 
 import numpy as np
@@ -66,7 +67,7 @@ class Scene:
         self.sabotage(None)
         self.tasks = [{"player": f"player_{me}", "id": k, "type": t, "room": r, "step": 0, "max_step": 1, "locations": [[x, y]]} for k, (t, r, x, y) in enumerate(tasks)]
         self.offers: dict = {}
-        self.bot = make_bot(f"player:{level}", self.env.layout, seed=seed, index=me, **kw)
+        self.bot = make_bot("player", self.env.layout, seed=seed, index=me, skill=level, **kw)
         self.bot.bind(geometry=GEO, map_size=40.0)
         self.busy = 0
         self.chat: list = []
@@ -671,6 +672,24 @@ def test_an_impostor_votes_for_whoever_it_accused():
     s.say(4, "I think P3 is suspicious" if first != 3 else "I think P2 is suspicious")
     s.step(200)
     assert s.votes == [first if first is not None else 3]
+
+
+def test_it_does_not_clear_someone_it_never_saw_however_short_the_round():
+    s = Scene("hard", spots={0: CAF, 1: ELE, 2: ELE, 3: ELE, 4: (7, 4)})
+    s.step(3)
+    s.players[2]["alive"] = False
+    s.meeting(reporter=3)
+    s.step(8)
+    assert s.bot.meeting.cleared() == {4}
+
+
+def test_it_gives_up_on_a_body_it_cannot_get_to():
+    s = Scene("normal", spots={0: CAF, 1: ELE, 2: ELE, 3: ELE, 4: ELE})
+    s.state["body_positions"].append([8.0, 4.0])                                 # in sight, and the game never lets it report it
+    s.step(12)
+    assert s.bot.current == "report"
+    s.step(120)
+    assert s.bot.current != "report"
 
 
 def test_after_the_meeting_it_starts_afresh():

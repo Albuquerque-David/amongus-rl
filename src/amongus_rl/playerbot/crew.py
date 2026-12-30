@@ -17,18 +17,31 @@ class ReportBody(Goal):
     """A body in reach is reported at once; one in sight is walked to."""
 
     name = "report"
+    PATIENCE = 15 * SECOND      # time it tries to get to a body in sight before it leaves it alone for as long
+
+    def __init__(self, bot):
+        super().__init__(bot)
+        self.since: int | None = None
+        self.blocked_until = 0
+
+    def leave(self):
+        self.since = None
 
     def score(self, p):
         if not p.alive:
             return 0.0
         if p.can("report"):
             return 110.0
-        return 90.0 if p.bodies else 0.0
+        return 90.0 if p.bodies and p.step >= self.blocked_until else 0.0
 
     def act(self, p, a):
         if p.can("report"):
             a.press("report")
         elif p.bodies:
+            self.since = p.step if self.since is None else self.since
+            if p.step - self.since > self.PATIENCE:
+                self.blocked_until, self.since = p.step + self.PATIENCE, None
+                return
             dx, dy = min(p.bodies, key=lambda b: math.hypot(*b))
             self.bot.walker.to_point(p, (p.pos[0] + dx, p.pos[1] + dy), a, radius=1.0)
 
