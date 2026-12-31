@@ -39,6 +39,8 @@ ABILITY_ROLES = {"Scientist", "Shapeshifter", "Phantom", "Tracker", "Detective",
 ABILITY2_ROLES = {"Detective", "SpiritGuide"}
 TARGET_ROLES = {"Shapeshifter", "Tracker", "Detective", "GuardianAngel", "SpiritGuide"}
 TOY_DOORS = ("door_0", "door_1")
+TOY_TASK_STEPS = {"SwipeCard": 1, "FixWiring": 3}   # toy: the tasks there are and their steps
+TOY_TASKS = tuple(TOY_TASK_STEPS)
 TOY_PETS = ("pet_EmptyPet", "pet_ToyPet")   # toy: the pets the "account" may wear (the real mod lists the game's unlocked pets); the empty pet = no pet
 MEETING_TICKS = 12      # toy: a meeting's vote closes after this many steps (or when every living player voted)
 
@@ -184,6 +186,16 @@ class ToyGame:
                 if pid in by_id:
                     by_id[pid]["role_type"] = role_type
                     by_id[pid]["role"] = "impostor" if role_type in IMPOSTOR_TYPES else "crew"
+        elif op == "teleport":
+            p = self._lab_player(msg)
+            if p is not None:
+                p["pos"] = [min(max(float(v), 0.0), MAP_SIZE) for v in msg["pos"]]
+        elif op == "set_tasks":
+            p = self._lab_player(msg)
+            if p is not None and "types" in msg:
+                kinds = [TOY_TASKS[t] if isinstance(t, int) else str(t).partition("#")[0] for t in msg["types"] if not isinstance(t, int) or 0 <= t < len(TOY_TASKS)]
+                p.update(task_types=[k for k in kinds if k in TOY_TASKS], tasks_done=0)
+                p["tasks_total"] = len(p["task_types"])
         elif op == "play_again":
             if self.mode == "match" and self.winner:
                 self.mode = "lobby"
@@ -218,6 +230,11 @@ class ToyGame:
             raise ValueError(f"unknown op: {op}")
         return self.state()
 
+    def _lab_player(self, msg: dict[str, Any]) -> dict[str, Any] | None:
+        """The player a lab command is about ("local" = player 0)."""
+        who = str(msg.get("player", "local"))
+        return next((p for p in self.players if p["id"] == ("player_0" if who == "local" else who)), None)
+
     def frame(self, width: int, height: int) -> dict[str, Any]:
         """Toy screen: a deterministic image that changes every step (only serves to test the `pixels` path; it is not the game)."""
         yy, xx = np.mgrid[0:height, 0:width]
@@ -229,10 +246,13 @@ class ToyGame:
         mid = getattr(self, "map_id", 0)
         names = ["Skeld", "MiraHQ", "Polus", "Dleks", "Airship", "Fungle"]
         name = names[mid] if isinstance(mid, int) and 0 <= mid < len(names) else str(mid)
+        def kind(p: dict[str, Any], j: int) -> str:
+            return p["task_types"][j] if p.get("task_types") else "SwipeCard" if j == 0 else "FixWiring"
+
         tasks = [
-            {"player": p["id"], "id": 10 * i + j, "type": "SwipeCard" if j == 0 else "FixWiring", "room": "Admin", "has_location": True,
-             "step": (1 if j == 0 else 3) if j < p["tasks_done"] else 0,  # the j-th completed task
-             "length": "Short", "max_step": 1 if j == 0 else 3, "locations": [list(self.task_pos[j]) if j < len(self.task_pos) else [1.0 * j, 2.0]]}
+            {"player": p["id"], "id": 10 * i + j, "type_id": TOY_TASKS.index(kind(p, j)), "type": kind(p, j), "room": "Admin", "has_location": True,
+             "step": TOY_TASK_STEPS[kind(p, j)] if j < p["tasks_done"] else 0,  # the j-th completed task
+             "length": "Short", "max_step": TOY_TASK_STEPS[kind(p, j)], "locations": [list(self.task_pos[j]) if j < len(self.task_pos) else [1.0 * j, 2.0]]}
             for i, p in enumerate(self.players) for j in range(p["tasks_total"])
         ]
         consoles = [{"id": 1, "room": "Admin", "usable_distance": 1.0, "pos": [0.0, 2.0], "task_types": ["SwipeCard", "FixWiring"]}]
@@ -366,6 +386,7 @@ class ToyGame:
         out["has_pet"] = self._pet(p) != TOY_PETS[0]
         out.pop("ui", None)
         out.pop("vent", None)
+        out.pop("task_types", None)
         inbox = out.pop("spirit", None) or []
         shown = [m for m in inbox if 0 <= self.tick - m["tick"] < SPIRIT_TICKS]  # Spirit Guide messages visible now (no sender), newest to oldest
         if shown:

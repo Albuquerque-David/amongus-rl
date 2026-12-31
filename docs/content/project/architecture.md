@@ -68,7 +68,7 @@ Threads: the socket runs on a background thread and only queues requests. Everyt
 
 - A toy game (not Among Us) on a square world of side 20, with toy roles, vents and tasks. It exists so the package can be developed and tested without the game; the CI uses it.
 - `parallel_env(...)` without `mod_address` starts one automatically on a free local port and stops it on `env.close()`.
-- It speaks the same protocol and implements the director's admin operations (`status`, `host_local`, `add_dummies`, `tidy_lobby`, `start`, `set_roles`, `play_again`, `exit_to_menu`, `assist_config`, `release`, `vote`, `set_map`, `tasks_report`, `frame`, `pets`, `set_pet`). Other operations return an error, which the environment tolerates.
+- It speaks the same protocol and implements the director's admin operations (`status`, `host_local`, `add_dummies`, `tidy_lobby`, `start`, `set_roles`, `set_tasks`, `teleport`, `play_again`, `exit_to_menu`, `assist_config`, `release`, `vote`, `set_map`, `tasks_report`, `frame`, `pets`, `set_pet`). Other operations return an error, which the environment tolerates.
 - It is deterministic for a given seed and uses `num_players`, `num_impostors` and `tasks_per_crew` from `reset`; the real game ignores them (see [Where the rules come from](#where-the-rules-come-from)).
 - To run it on its own (port 7777):
 

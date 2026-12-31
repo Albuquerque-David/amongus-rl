@@ -7,7 +7,7 @@ How to set up a development copy, run the checks the CI runs, work on the docume
 You need uv and Python 3.11 or newer (`.python-version` pins 3.11). Nothing here needs the game.
 
 ```bash
-git clone <repository-url> amongus-rl
+git clone https://github.com/Albuquerque-David/amongus-rl.git
 cd amongus-rl
 uv sync                 # the package plus the dev group (pytest, ruff, the visualisation and TensorBoard libraries)
 uv sync --all-extras    # also the viz, tb and train extras (Stable-Baselines3, sb3-contrib, PyTorch CPU build)

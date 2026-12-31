@@ -1,9 +1,10 @@
-"""Evaluates a saved PPO policy on the NORMAL start of the game, next to a random policy and the scripted PlayerBot, with the same starting seeds for everyone.
+"""Evaluates a saved PPO policy at the NORMAL start of the game, next to a random policy and the scripted PlayerBot, all under the same conditions.
 
-  uv run --extra train python examples/eval_ppo.py --model measurements/training/ppo/ppo_final --preset poc --episodes 20
+  uv run --extra train python examples/eval_ppo.py --model measurements/training/ppo/ppo_final --episodes 20 --envs 4
 
-The environment options must be the ones the policy was trained with (`--preset poc` is the proof of concept's). Writes `<model>_eval.json` and a small Markdown table
-(`<model>_eval.md`, also printed), and closes the game. The policies play at game speed 8 with 5 physics ticks per step.
+The environment options come from the `run_config.json` that `train_ppo.py` leaves next to the model; a flag that contradicts it is refused. A model with no such file needs the
+options of its training (`--preset`, or the single flags). The real game has no seed: two episodes are never the same match. With `--eval-tasks fixed` every policy at least gets the
+same task lists. Writes `<model>_eval.json` (options, versions and every episode) and `<model>_eval.md` (the table, also printed), and closes the games.
 """
 
 import argparse
@@ -12,75 +13,55 @@ import sys
 import time
 from pathlib import Path
 
-import numpy as np
-
 sys.path.insert(0, str(Path(__file__).resolve().parent))   # the example's other modules (crew_task_env, train_ppo), wherever it is run from
 
-ENV_OPTIONS = {"hint", "no_close", "task_use_only", "step_reward"}   # what `--preset` sets here: the environment options of the training preset
+import run_config  # noqa: E402
 
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--model", required=True, help="a file saved by train_ppo.py (PPO or, with `--lstm`, RecurrentPPO; without .zip)")
     ap.add_argument("--episodes", type=int, default=20, help="episodes per policy")
-    ap.add_argument("--max-cycles", type=int, default=600, help="steps per episode")
-    ap.add_argument("--preset", choices=["none", "poc", "nohint"], default="none", help="the environment options of train_ppo.py's preset (hint, compact actions, task-use-only, step reward)")
-    ap.add_argument("--hint", choices=["none", "path"], default="none", help="must match the training (`--preset poc` sets `path`)")
-    ap.add_argument("--no-close", action="store_true")
-    ap.add_argument("--ship-view", choices=["centered", "fixed"], default=None, help="must match the training (`--ship-view` of train_ppo.py)")
-    ap.add_argument("--task-use-only", action="store_true")
-    ap.add_argument("--step-reward", type=float, default=0.0)
-    ap.add_argument("--part-reward", action="store_true")
-    ap.add_argument("--skip-baselines", action="store_true", help="only the trained policy (the baselines are the slow part)")
+    ap.add_argument("--envs", type=int, default=1, help="copies of the game to play on at once")
+    ap.add_argument("--eval-tasks", choices=["game", "fixed"], default="game", help="`game` = the game's own draw; `fixed` = the lists of examples/eval_tasks.json, the same for every policy (lab shortcut `set_tasks`)")
+    ap.add_argument("--skip-baselines", action="store_true", help="only the trained policy (the baselines take as long as it does)")
     ap.add_argument("--port", type=int, default=7777)
-    pre, _ = ap.parse_known_args()
-    if pre.preset in ("poc", "nohint"):
-        from train_ppo import PRESETS
-
-        ap.set_defaults(**{k: v for k, v in PRESETS[pre.preset].items() if k in ENV_OPTIONS})
+    run_config.add_env_flags(ap)
     args = ap.parse_args()
+    options, config = run_config.resolve(args.model, args)
 
-    from crew_task_env import CrewTaskEnv, ModelPolicy, load_model, run_episodes
-
-    from amongus_rl.launcher import GameLauncher, port_open, running
-
-    launcher = GameLauncher("headless", port=args.port)
-    launcher.start()
-    env = CrewTaskEnv(args.port, args.max_cycles, time_scale=8.0, ticks=5, hint=args.hint, settle=1.0, no_close=args.no_close, step_reward=args.step_reward, part_reward=args.part_reward,
-                      task_use_only=args.task_use_only, ship_view=args.ship_view)
-    env.spawn_radius = None   # the normal start of the game
+    from crew_task_env import ModelPolicy, load_eval_tasks, load_model, run_episodes
+    from eval_stats import evaluation_table
+    from train_ppo import Games, random_policy
 
     def log(msg: str) -> None:
         print(time.strftime("%H:%M:%S"), msg, flush=True)
 
-    results = {}
+    tasks = load_eval_tasks() if args.eval_tasks == "fixed" else None
+    model = load_model(args.model, device="cpu")   # PPO or RecurrentPPO (`--lstm`)
+    policies = {"trained": ModelPolicy(lambda: model, deterministic=True), "trained_sampled": ModelPolicy(lambda: model, deterministic=False)}
+    if not args.skip_baselines:
+        policies.update(random=random_policy, scripted=None)
+    results: dict[str, list[dict]] = {}
+    games = Games(argparse.Namespace(**options, envs=args.envs, port=args.port), log)
     try:
-        model = load_model(args.model, device="cpu")   # PPO or RecurrentPPO (`--lstm`)
-        results["ppo_sampled"] = run_episodes(env, ModelPolicy(lambda: model, deterministic=False), args.episodes, "ppo_sampled", log)
-        results["ppo_deterministic"] = run_episodes(env, ModelPolicy(lambda: model, deterministic=True), args.episodes, "ppo_det", log)
-        if not args.skip_baselines:
-            results["random"] = run_episodes(env, lambda e, o: int(e.action_space.sample()), args.episodes, "random", log)
-            results["scripted_playerbot"] = run_episodes(env, None, args.episodes, "scripted", log)
+        env = games.open_env()
+        if env.observation_space != model.observation_space or env.action_space != model.action_space:
+            raise SystemExit(f"the options do not match the model: it has {model.observation_space.shape} -> {model.action_space}, the environment {env.observation_space.shape} -> {env.action_space}")
+        versions, warnings = run_config.versions(env), run_config.version_warnings(config, env)
+        for w in warnings:
+            log(f"WARNING: {w}")
+        games.make_venv(env)
+        for label, policy in policies.items():
+            results[label] = run_episodes(games.copies(), policy, args.episodes, label, log, tasks)
     finally:
-        env.close()
-        log("game closed and confirmed: " + str(bool(launcher.stop() and not running() and not port_open(args.port))))
+        games.close()
 
-    out = Path(str(args.model) + "_eval.json")
-    out.write_text(json.dumps(results, indent=1), encoding="utf-8")
-    write_table(results, out.with_suffix(".md"))
-
-
-def write_table(results: dict[str, list[dict]], path: Path) -> None:
-    """Prints the Markdown table of the evaluation (one row per policy) and writes it to `path`."""
-    lines = ["| policy | episodes | tasks done (mean ± s.e.) | max | median | episodes with 0 / 1 / 2 / 3 / 4+ tasks | task progress | first task (median step) |", "|---|---|---|---|---|---|---|---|"]
-    for name, rs in results.items():
-        t = np.array([r["tasks_done"] for r in rs], float)
-        p = np.array([r["progress"] for r in rs], float)
-        first = [r["first_task_step"] for r in rs if r.get("first_task_step", -1) >= 0]
-        dist = " / ".join(str(int((t == k).sum()) if k < 4 else int((t >= 4).sum())) for k in range(5))
-        lines.append(f"| {name} | {len(rs)} | {t.mean():.2f} ± {t.std(ddof=1) / np.sqrt(len(t)):.2f} | {int(t.max())} | {float(np.median(t)):g} | {dist} | {p.mean():.2f} | {int(np.median(first)) if first else '-'} |")
-    print("\n".join(lines))
-    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    out = Path(f"{str(args.model).removesuffix('.zip')}_eval.json")
+    out.write_text(json.dumps({"env": options, "eval_tasks": args.eval_tasks, "versions": versions, "warnings": warnings, "results": results}, indent=1), encoding="utf-8")
+    table = "\n".join(evaluation_table(results))
+    print(table)
+    out.with_suffix(".md").write_text(table + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":

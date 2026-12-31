@@ -15,7 +15,7 @@ A session:
 
 ```text
 -> {"type":"hello"}
-<- {"type":"hello","protocol":2,"mod_version":"0.1.0","features":[...],...}
+<- {"type":"hello","protocol":2,"mod_version":"0.2.0","features":[...],...}
 -> {"type":"reset","seed":0,"config":{"num_players":7,"pause_between_steps":true,"human_ui":true}}
 <- {"type":"state","tick":0,"phase":"playing","players":[...],...}
 -> {"type":"step","actions":{"player_0":{"move":3,"buttons":["use"]},"player_1":{"move":7}}}
@@ -53,7 +53,7 @@ Errors come back as `{"type": "error", "message": "..."}`; `ModClient` raises `M
 |---|---|
 | `protocol` | protocol version (`2`) |
 | `game_version` | the game's version string |
-| `mod_version` | `0.1.0` (`fake` for the fake mod) |
+| `mod_version` | `0.2.0` (`fake` for the fake mod) |
 | `features` | `body_positions`, `spirit_msg`, `frame`, `light_radius`, `dummy_actions`, `meeting`, `sabotage_info`, `cooldowns`, `reward_facts`, `judge_overruled`, `role_facts`, `closed_doors` (where each closed door is), `cooldown_full` (the full duration of each cooldown). The environment refuses a mod that lacks what it needs (`reward_facts`, `judge_overruled` and `role_facts` only when a reward term that reads them is turned on) |
 | `map_size` | provisional `20.0`; the environment measures the real bounds with `map_geometry` |
 | `step_game_seconds`, `fixed_delta_time` | game time of a step, and of one physics tick |
@@ -153,7 +153,7 @@ Queries (read-only):
 
 | Op | Params | Reply |
 |---|---|---|
-| `tasks_report` | | `tasks_report`: every player's tasks (type, room, step, console positions), the map's consoles, system consoles, vents, the map's task list and the room's task counts |
+| `tasks_report` | | `tasks_report`: every player's tasks (type, `type_id` = its number in the map's task list, room, step, console positions), the map's consoles, system consoles, vents, the map's task list and the room's task counts |
 | `frame` | `width` (default 128, 8..1920), `height` (default 72, 8..1080) | `frame`: `width`, `height`, `format` (`rgb8`), `rgb` (base64, row 0 at the top), `aspect_ok`, camera details. Use the window's aspect ratio |
 | `map_geometry` | `what`: `meta` (default), `rows`, `probe`, `colliders`, `los` | `meta`: bounds, body shape, rooms, doors, spawn points. `rows` (`x0`, `y0`, `res`, `nx`, `row0`, `row1`, optional `layers` or `mask`, `pad`, `wall`): walkable bits, base64, least significant first. `probe` (`x`, `y`, `r`): colliders near a point. `colliders`: per-layer summary. `los` (`pairs` of `[x1, y1, x2, y2]`): the game's own line-of-sight test |
 | `get_options` | | the room's options and whether votes are anonymous |
@@ -168,7 +168,7 @@ Lab shortcuts and display (tests and demos only; the environment's defaults neve
 | Op | Params | What it does |
 |---|---|---|
 | `set_roles` | `roles`: `{"player_1": "Engineer", ...}` | forces roles, overriding the game's draw |
-| `set_tasks` | `player`, `types`: task type names (`"Type#k"` = its k-th instance, from 0) | gives a player exactly these tasks |
+| `set_tasks` | `player`, `types`: each one a `type_id` of `tasks_report`, or a task type name (`"Type#k"` = its k-th instance, from 0) | gives a player exactly these tasks |
 | `complete_tasks` | `player` | completes a player's tasks; reply `complete_tasks` with `completed` |
 | `teleport` | `player`, `pos`: `[x, y]` | places a player's body there, or at the nearest free point |
 | `kill` | `player` (victim), `by` (optional killer) | kills through the game's kill RPC |

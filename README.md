@@ -51,7 +51,7 @@ advances the game by a fixed amount of game time and returns the state, which th
 Requires Python 3.11+ and [uv](https://docs.astral.sh/uv/).
 
 ```bash
-git clone <repository-url> amongus-rl && cd amongus-rl
+git clone https://github.com/Albuquerque-David/amongus-rl.git && cd amongus-rl
 uv sync                                    # core + development tools
 uv run pytest                              # the test suite, on the fake mod
 uv run python scripts/random_match.py      # a random match on the fake mod (a toy game, not Among Us)
@@ -160,6 +160,10 @@ Innersloth's mod policy: [Responsible use](docs/content/project/responsible-use.
 
 This project was developed with the help of Claude (Anthropic), an AI assistant, used for writing code, tests and documentation under the author's direction.
 Design decisions, validation and research questions are the author's.
+
+## Citation
+
+If you use this environment in your research, please cite it: GitHub's "Cite this repository" button gives the reference from [CITATION.cff](CITATION.cff).
 
 ## License
 

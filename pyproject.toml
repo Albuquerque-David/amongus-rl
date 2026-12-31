@@ -1,6 +1,6 @@
 [project]
 name = "amongus-rl"
-version = "0.1.0"
+version = "0.2.0"
 description = "RL/MARL environment (PettingZoo Parallel + Gymnasium) on the real Among Us, through a BepInEx mod. Not affiliated with or endorsed by Innersloth."
 readme = "README.md"
 license = "MIT"

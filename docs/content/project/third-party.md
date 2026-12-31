@@ -6,7 +6,7 @@ The software this project uses, with versions and licences. Apart from the site'
 
 | Component | Version | Licence | Use |
 |---|---|---|---|
-| Among Us (Innersloth, Steam app 945360) | v19s (Unity 2022.3.44f1) | proprietary | the game. Your own copy; turn off automatic updates so the version stays the one the mod was built against |
+| Among Us (Innersloth, Steam app 945360) | v19.1s (Unity 2022.3.44f1) | proprietary | the game. Your own copy; turn off automatic updates so the version stays the one the mod was built against |
 | BepInEx 6, IL2CPP, Windows x64 ([builds](https://builds.bepinex.dev/projects/bepinex_be)) | `6.0.0-be.793` | LGPL-2.1-only | the mod loader, extracted next to `Among Us.exe`. The Windows build is used on Linux too, since the game runs under Proton |
 | HarmonyX (bundled with BepInEx) | 2.10.2 | MIT | patches the game's methods |
 | Il2CppInterop (bundled with BepInEx) | 1.5.3 | LGPL-3.0-only | generates the interop assemblies (`BepInEx/interop/`) the mod compiles against |

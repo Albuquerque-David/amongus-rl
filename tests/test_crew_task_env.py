@@ -31,6 +31,12 @@ def test_undiscounted_shaping_pays_nothing_for_standing_still_far_or_near():
     assert total("undiscounted", far) == pytest.approx(0.0) == pytest.approx(total("undiscounted", near))
 
 
+def test_discounted_shaping_adds_up_to_the_end_minus_the_start_in_the_discounted_return():
+    wander = [-1.0, -0.4, -0.9, -0.2, -0.7, -0.3, -1.0, -0.5]
+    paid = sum(crew.GAMMA**t * crew.shaping_term("discounted", a, b) for t, (a, b) in enumerate(zip(wander, wander[1:])))
+    assert paid == pytest.approx(crew.GAMMA ** (len(wander) - 1) * wander[-1] - wander[0])
+
+
 def test_no_shaping_is_zero_and_unknown_modes_are_refused():
     assert crew.shaping_term("none", -1.0, 0.0) == 0.0
     assert math.isclose(crew.shaping_term("undiscounted", -0.5, -0.25), 0.25)
@@ -41,9 +47,10 @@ def test_no_shaping_is_zero_and_unknown_modes_are_refused():
 def test_progress_counts_task_steps_as_whole_parts_and_as_a_fraction():
     class Inner:
         class env:
-            @staticmethod
-            def _task_report(_n):
-                return [{"player": crew.AGENT, "step": 1, "max_step": 3}, {"player": crew.AGENT, "step": 2, "max_step": 2}, {"player": "someone_else", "step": 5, "max_step": 5}]
+            class lab:
+                @staticmethod
+                def tasks(player, max_age):
+                    return [t for t in ({"player": crew.AGENT, "step": 1, "max_step": 3}, {"player": crew.AGENT, "step": 2, "max_step": 2}, {"player": "someone_else", "step": 5, "max_step": 5}) if t["player"] == player]
 
     env = object.__new__(crew.CrewTaskEnv)
     env.inner = Inner()

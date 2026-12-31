@@ -38,7 +38,7 @@ namespace AmongUsRL;
 public class Plugin : BasePlugin
 {
     public const string Id = "dev.amongus-rl.mod";
-    public const string Version = "0.1.0";
+    public const string Version = "0.2.0";
 
     public const int ProtocolVersion = 2;
     /// <summary>TCP port of the bridge. 7777 unless the environment variable AMONGUSRL_PORT says otherwise (several game copies on one machine, each with its own port).</summary>
@@ -929,6 +929,19 @@ internal static class Ticker
         return next ?? listed;
     }
 
+    // The number of a player's task in the map's list, from the player's data (-1 for what is not in it).
+    // Only for real tasks: the lines of text in the list (a role's hint) and the repairs all have id 0, which is also a task's.
+    private static int TaskTypeId(PlayerControl pc, PlayerTask t)
+    {
+        try
+        {
+            var data = pc.Data?.Tasks;
+            if (data != null) foreach (var info in data) if (info.Id == t.Id) return info.TypeId;
+        }
+        catch { }
+        return -1;
+    }
+
     // Inventory for measuring (task assistance, stage A0): each player's tasks and the map's consoles. Read-only.
     private static string TasksReport()
     {
@@ -964,6 +977,7 @@ internal static class Ticker
                     owner_role = Try(() => pc.Data.RoleType.ToString()),
                     owner_team = Try(() => pc.Data.Role.IsImpostor) ? "impostor" : "crew",
                     id = Try(() => (int)t.Id),
+                    type_id = norm == null ? -1 : TaskTypeId(pc, t),   // which of the map's tasks it is (`set_tasks` takes it back)
                     type = Try(() => t.TaskType.ToString()),
                     room = RoomOf(pc, t),
                     has_location = Try(() => t.HasLocation),
@@ -1169,6 +1183,12 @@ internal static class Ticker
         var ids = new List<byte>();
         foreach (var e in types.EnumerateArray())
         {
+            if (e.ValueKind == JsonValueKind.Number)   // the task's own number on this map, as `tasks_report` gives it (`type_id`): repeats exactly the tasks of an earlier draw
+            {
+                if (e.TryGetInt32(out var tid) && tid >= 0 && tid < all.Count) ids.Add((byte)tid);
+                else log.LogWarning($"[lab] set_tasks: this map has no task number {e.GetRawText()}");
+                continue;
+            }
             var spec = e.GetString() ?? "";
             int k = 0;
             var hash = spec.IndexOf('#');

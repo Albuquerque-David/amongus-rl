@@ -95,7 +95,7 @@ def main() -> None:
         while env.agents and step < args.steps:
             actions = {a: bots[a].act(obs[a], infos.get(a)) for a in env.agents}
             if args.emergency and not fake and not called and "player_0" in actions:
-                phase = (env._state or {}).get("phase")
+                phase = env.lab.state.get("phase")
                 if phase == "meeting":
                     called = True
                     print(f"[step {step:4d}] meeting called by the emergency button", flush=True)
@@ -117,7 +117,7 @@ def main() -> None:
             if pace:
                 time.sleep(pace)
         wall = time.perf_counter() - t_start
-        state = env._state or {}
+        state = env.lab.state
         print(f"\n{step} steps in {wall:.1f}s; phase {state.get('phase')}, winner {state.get('winner')}")
         latencies = [x for sp in env_llm.speakers.values() for x in sp.latencies] + [x for b in bots.values() if b.speaker for x in b.speaker.latencies]
         sent = sum(len(sp.sent) for sp in env_llm.speakers.values()) + sum(len(b.speaker.sent) for b in bots.values() if b.speaker)

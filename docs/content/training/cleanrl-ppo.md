@@ -67,6 +67,19 @@ class Agent(nn.Module):
         return action, dist.log_prob(action), dist.entropy(), self.critic(h).squeeze(-1)
 
 
+def advantages(rew: torch.Tensor, val: torch.Tensor, start: torch.Tensor, done: torch.Tensor, next_v: torch.Tensor, gamma: float, lam: float) -> torch.Tensor:
+    """Generalised advantage estimation over a rollout (first dimension = time; `ippo_marl.py` adds one column per agent). `start[t]` = 1 if step t began an episode, `done` and `next_v`:
+    whether the last step ended one, and the value of the state after it. The value of a state cut by the clock is already in `rew`."""
+    adv, last = torch.zeros_like(rew), torch.zeros_like(next_v)
+    for t in reversed(range(len(rew))):
+        final = t == len(rew) - 1
+        nonterm = 1.0 - (done if final else start[t + 1])
+        delta = rew[t] + gamma * (next_v if final else val[t + 1]) * nonterm - val[t]
+        last = delta + gamma * lam * nonterm * last
+        adv[t] = last
+    return adv
+
+
 def main(argv: list[str] | None = None) -> dict:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     add_common_args(ap, steps=20_000)
@@ -118,6 +131,9 @@ def train(env: DiscreteEnv, args, device: torch.device, out: Path) -> dict:
             ep_return += r
             rew_b[t] = r
             done = torch.tensor(float(term or trunc), device=device)
+            if trunc and not term:   # cut by the clock, not the end of the game: the state it stopped at still has a future, so its value goes into the reward (`done` hides it from the GAE below)
+                with torch.no_grad():
+                    rew_b[t] += args.gamma * agent.value(torch.as_tensor(o, device=device)[None])[0]
             if term or trunc:
                 returns.append(ep_return)
                 print(f"step {step}: episode return {ep_return:+.2f}")
@@ -125,17 +141,9 @@ def train(env: DiscreteEnv, args, device: torch.device, out: Path) -> dict:
                 o, info = env.reset()
             obs, m = torch.as_tensor(o, device=device), torch.as_tensor(info["action_mask"], device=device)
 
-        # Generalised advantage estimation, then the clipped PPO update.
+        # The advantages, then the clipped PPO update.
         with torch.no_grad():
-            next_v = agent.value(obs[None])[0]
-            adv = torch.zeros(T, device=device)
-            last = 0.0
-            for t in reversed(range(T)):
-                nonterm = 1.0 - (done if t == T - 1 else done_b[t + 1])
-                nv = next_v if t == T - 1 else val_b[t + 1]
-                delta = rew_b[t] + args.gamma * nv * nonterm - val_b[t]
-                last = delta + args.gamma * args.gae_lambda * nonterm * last
-                adv[t] = last
+            adv = advantages(rew_b, val_b, done_b, done, agent.value(obs[None])[0], args.gamma, args.gae_lambda)
             ret = adv + val_b
         idx = np.arange(T)
         size = max(T // args.minibatches, 1)

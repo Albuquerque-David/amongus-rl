@@ -5,9 +5,10 @@
 
 What it does, in order (everything goes to `--out`, default `measurements/training/ppo/`):
   1. baselines: a random policy and the scripted `PlayerBot` (level `hard`: it sees what the agent sees, and knows the map) play a few episodes as the agent;
-  2. training for `--hours`, with verified checkpoints (`--resume` continues after a crash or a power cut) and TensorBoard curves (`uv run --extra tb tensorboard --logdir <out>/tb`), recovering by itself if a game dies;
-  3. evaluation of the trained policy at the normal start of the game, with the same episodes as the baselines;
+  2. training for `--hours` (or `--total-steps`), with verified checkpoints (`--resume` continues after a crash or a power cut) and TensorBoard curves (`uv run --extra tb tensorboard --logdir <out>/tb`), recovering by itself if a game dies;
+  3. evaluation of the trained policy at the normal start of the game, played like the baselines (`--eval-tasks fixed`: on the same task lists), on every copy of the game at once;
   4. `REPORT.md`, `learning_curve.html` / `.png` and `episodes.jsonl`.
+`run_config.json` keeps the options and versions of the run; `eval_ppo.py` reads it, so the policy is always evaluated on the problem it was trained on.
 
 The learning problem (a deliberately small first version):
   * the agent is `player_0`, forced to be a crewmate (lab shortcut `set_roles`); the other six players are peaceful `player` bots (`kills=False, sabotages=False`), and the end of the match is
@@ -15,8 +16,8 @@ The learning problem (a deliberately small first version):
   * observation: the environment's full default observation, every key, flattened, plus the action mask; its two images (the local map around the player and the game's own map, filled
     while the agent has it open) are read by a small CNN each (`map_extractor.py`);
   * actions: `Discrete(28)` = a movement (9) x {nothing, `use`, `close`}, plus the map button (`--no-close`: 20);
-  * reward: +1 per task the agent completes, plus a potential-based approach term (phi' - phi, phi = -distance to the nearest pending task console / 30), minus 0.0005 per step. Being
-    potential-based it does not change which policy is best; it is computed here, in the training code, and the agent never sees it. Only the agent is rewarded: the bots learn nothing;
+  * reward: +1 per task the agent completes, plus a potential-based approach term (phi' - phi, phi = -distance to the nearest pending task console / 30), minus 0.0005 per step. This
+    undiscounted form is a learning aid, not strictly neutral (`--shaping discounted` is the textbook form, see `shaping_term`); it is computed here, in the training code, and the agent never sees it. Only the agent is rewarded: the bots learn nothing;
   * policy: a feed-forward network by default; `--lstm` gives it a memory (RecurrentPPO from sb3-contrib), so it can remember, for instance, what the game's map showed after closing it.
 
 Options that make the problem easier to learn (all of them live in THIS example only; the environment and the mod stay as they are, with the full action space and no reward shaping):
@@ -41,7 +42,9 @@ from collections import defaultdict
 from pathlib import Path
 
 import numpy as np
-from crew_task_env import AGENT, GAMMA, CrewTaskEnv, ModelPolicy, run_episodes, to_discrete  # noqa: F401
+import run_config
+from crew_task_env import AGENT, GAMMA, SHAPING_MODES, CrewTaskEnv, EpisodePlayer, LocalCopies, ModelPolicy, load_eval_tasks, run_episodes, to_discrete  # noqa: F401
+from eval_stats import evaluation_table
 
 from amongus_rl.launcher import GameLauncher, kill_game, port_open, running
 
@@ -61,6 +64,7 @@ PRESETS = {"poc": POC_PRESET, "nohint": NOHINT_PRESET}   # `--preset` -> the def
 
 WORKER_TIMEOUT = 300.0        # s: with --envs > 1, a worker (one copy of the game) that does not answer for this long counts as dead
 RECOVERY_ATTEMPTS = 5         # tries to start the games again after a failure, waiting 20 s, 40 s, ... between them
+MAX_RELOADS = 5               # times in a row the network may break (non-finite weights) and go back to the last good checkpoint
 MAX_RECOVERIES_PER_HOUR = 8   # more than this means a game that keeps dying, not the occasional crash of a long run: the training stops
 
 
@@ -69,6 +73,8 @@ MAX_RECOVERIES_PER_HOUR = 8   # more than this means a game that keeps dying, no
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--hours", type=float, default=6.0, help="training time budget")
+    ap.add_argument("--total-steps", type=int, default=0, help="train until the model has done this many environment steps, however long it takes (`--hours` is then ignored): what comparisons between runs need. "
+                    "Rounded up to a whole PPO update; with `--resume` it counts the steps already done. 0 = train for `--hours`")
     ap.add_argument("--max-cycles", type=int, default=600, help="steps per episode")
     ap.add_argument("--time-scale", type=float, default=8.0)
     ap.add_argument("--ticks", type=int, default=5, help="physics ticks per step (5 = 1/6 s of game time, 8 = 0.27 s): more ticks cover more game time for the same cost per step")
@@ -90,7 +96,7 @@ def build_parser() -> argparse.ArgumentParser:
                     "meeting that freezes the player (no vote action in this example), and a random policy presses `use` hundreds of times per episode")
     ap.add_argument("--mix-normal", type=float, default=0.0, help="with the curriculum: the fraction of the episodes that uses the normal start anyway (so the agent does not forget it)")
     ap.add_argument("--level-metric", choices=["progress", "tasks"], default="progress", help="what passes a curriculum level: some task progress (>= 0.2) or a whole task, in 60%% of the window")
-    ap.add_argument("--shaping", choices=["none", "undiscounted"], default="undiscounted", help="the approach reward (potential-based): see crew_task_env.shaping_term")
+    ap.add_argument("--shaping", choices=SHAPING_MODES, default="undiscounted", help="the approach reward (potential-based): see crew_task_env.shaping_term")
     ap.add_argument("--eval-every", type=int, default=0, help="every so many training steps, play a few episodes at the NORMAL start (sampling from the policy) and log them: the training curve alone cannot tell if "
                     "the normal start is learned. 0 = off")
     ap.add_argument("--eval-small", type=int, default=4, help="episodes of each periodic evaluation")
@@ -111,11 +117,13 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--epochs", type=int, default=6, help="PPO: passes over each batch of steps")
     ap.add_argument("--episodes-baseline", type=int, default=4)
     ap.add_argument("--episodes-eval", type=int, default=6)
+    ap.add_argument("--eval-tasks", choices=["game", "fixed"], default="game", help="the tasks of the evaluation episodes, the baselines' included: `game` = the game's own draw, different in every match; `fixed` = the "
+                    "lists of examples/eval_tasks.json, the same for every policy (lab shortcut `set_tasks`)")
     ap.add_argument("--chunk", type=int, default=6000, help="training steps between checkpoints (and recovery points)")
     ap.add_argument("--out", default="measurements/training/ppo")
     ap.add_argument("--port", type=int, default=7777)
     ap.add_argument("--envs", type=int, default=1, help="train on this many copies of the game at once (each in its own process, on ports `--port`, `--port`+1, ...; every copy hosts its own room). "
-                    "`--n-steps` is the TOTAL per update, split between the copies, so an update sees as many steps as with one copy. The periodic evaluation and the per-part timing are off with more than one copy")
+                    "`--n-steps` is the TOTAL per update, split between the copies, so an update sees as many steps as with one copy. The evaluations are split between the copies too. The per-part timing is off with more than one copy")
     return ap
 
 
@@ -211,15 +219,37 @@ def guarded_subproc_vec_env(env_fns: list, timeout: float = WORKER_TIMEOUT):
     return GuardedSubprocVecEnv(env_fns, timeout)
 
 
-def radius_monitor(env: CrewTaskEnv):
-    """Stable-Baselines3's Monitor around a worker's environment, plus `set_spawn_radius`, which the parent calls through `env_method` (the curriculum level lives in every copy)."""
+def worker_monitor(env: CrewTaskEnv, index: int = 0):
+    """Stable-Baselines3's Monitor around a worker's environment, plus what the parent calls through `env_method`: `set_spawn_radius` (the curriculum level lives in every copy) and the
+    evaluation episodes. `env_method` sends every worker the same arguments, so each one takes its own item, the one at `index`."""
     from stable_baselines3.common.monitor import Monitor
 
-    class RadiusMonitor(Monitor):
+    class WorkerMonitor(Monitor):
+        player = EpisodePlayer(env)
+
         def set_spawn_radius(self, radius):
             self.env.spawn_radius = radius
 
-    return RadiusMonitor(env)
+        def eval_start(self, jobs):
+            return None if jobs[index] is None else self.player.start(jobs[index])
+
+        def eval_step(self, actions, playing):
+            return self.player.step(actions[index]) if playing[index] else (None, None)
+
+    return WorkerMonitor(env)
+
+
+class WorkerCopies:
+    """The copies of the game `run_episodes` plays on, when each one lives in a worker process of the training. The workers play at the same time; the policy runs in the parent."""
+
+    def __init__(self, venv):
+        self.venv, self.n, self.action_space = venv, venv.num_envs, venv.action_space
+
+    def start(self, jobs: list) -> list:
+        return self.venv.env_method("eval_start", jobs)
+
+    def step(self, actions: list, playing: list) -> list:
+        return self.venv.env_method("eval_step", actions, playing)
 
 
 def clear_timers(env: CrewTaskEnv) -> None:
@@ -233,8 +263,8 @@ def clear_timers(env: CrewTaskEnv) -> None:
 class Games:
     """The copies of the game the run plays on and the environments on them: opening them, the curriculum level, the timers and the recovery when a game dies.
 
-    With one copy the parent process plays on it directly (`env`). With `--envs N` (N > 1) every copy has its own worker process (`venv`) while PPO trains, and the parent
-    plays on copy 0 (`env`) only before and after the training."""
+    With one copy the parent process plays on it directly (`env`). With `--envs N` (N > 1) every copy has its own worker process (`venv`), for the training and
+    the evaluations; the parent's `env` on copy 0 only tells the shape of the observation and the versions."""
 
     def __init__(self, args: argparse.Namespace, log):
         self.args, self.log = args, log
@@ -284,16 +314,20 @@ class Games:
             return DummyVecEnv([lambda: Monitor(env)])
         env.close()   # the parent lets go of copy 0: its worker takes it over
         self.env = None
-        self.venv = guarded_subproc_vec_env([self._worker_env_fn(self.args.port + i) for i in range(self.args.envs)])
+        self.venv = guarded_subproc_vec_env([self._worker_env_fn(self.args.port + i, i) for i in range(self.args.envs)])
         return self.venv
 
-    def _worker_env_fn(self, port: int):
+    def copies(self):
+        """The copies of the game as `run_episodes` wants them. Asked again for every evaluation: a recovery replaces the environments."""
+        return WorkerCopies(self.venv) if self.parallel else LocalCopies([self.env])
+
+    def _worker_env_fn(self, port: int, index: int):
         """What a worker process runs to build its environment, on the copy of the game at `port`."""
         def build():
             faulthandler.enable()   # a crash inside a worker prints the Python stack (where it happened) instead of dying silently
             env = self.new_env(port)
             env.spawn_radius = self.radius
-            return radius_monitor(env)
+            return worker_monitor(env, index)
         return build
 
     def set_radius(self, radius: float | None) -> None:
@@ -441,7 +475,7 @@ def episode_log_callback(out: Path, log, curriculum: Curriculum):
 # ---------------------------------------------------------------- the policy, its checkpoints and the training loop
 
 def random_policy(env, obs) -> int:
-    """The random baseline: any action of the action space."""
+    """The random baseline: any action of the action space (`run_episodes` seeds it)."""
     return int(env.action_space.sample())
 
 
@@ -504,13 +538,12 @@ def reload_good(algo, model, out: Path, log):
     return new
 
 
-def periodic_evaluation(model, games: Games, args: argparse.Namespace, out: Path, log, policy, timesteps: int) -> None:
+def periodic_evaluation(model, games: Games, args: argparse.Namespace, out: Path, log, policy, timesteps: int, tasks: list | None) -> None:
     """`--eval-every`: plays `--eval-small` episodes at the NORMAL start, sampling from the policy, and logs them (`evals.jsonl`, the log, TensorBoard `eval/*`).
     The training curve alone cannot tell if the normal start is learned. Its time is not training time, and the next chunk starts from a fresh episode."""
-    games.bank_timers(games.env)   # the training timers so far; the evaluation is not training time
-    env = games.env
-    env.spawn_radius = None     # the evaluation always uses the normal start of the game
-    rs = run_episodes(env, policy, args.eval_small, f"eval@{timesteps}", log)
+    if not games.parallel:
+        games.bank_timers(games.env)   # the training timers so far; the evaluation is not training time
+    rs = run_episodes(games.copies(), policy, args.eval_small, f"eval@{timesteps}", log, tasks)
     ev = {"timesteps": timesteps, **{k: round(float(np.mean([r[k] for r in rs])), 3) for k in ("tasks_done", "progress", "shaped_return", "near_frac", "mean_dist", "use_presses") if rs and k in rs[0]}}
     ev["tasks_list"] = [int(r["tasks_done"]) for r in rs]
     ev["tasks_max"] = max(ev["tasks_list"]) if rs else 0
@@ -520,44 +553,52 @@ def periodic_evaluation(model, games: Games, args: argparse.Namespace, out: Path
     model.logger.record("eval/tasks_done", ev.get("tasks_done", 0.0))
     model.logger.record("eval/task_progress", ev.get("progress", 0.0))
     model.logger.dump(timesteps)
-    env.spawn_radius = games.radius
-    clear_timers(env)
+    if not games.parallel:
+        clear_timers(games.env)
     model._last_obs = None      # the next `learn` starts from a fresh episode (the evaluation moved the game on)
 
 
-def train(algo, model, venv, games: Games, curriculum: Curriculum, args: argparse.Namespace, out: Path, log, resumed: dict | None):
-    """Trains for `--hours` in chunks of `--chunk` steps. After every chunk the model is saved and checked (and, with `--eval-every`, evaluated at the normal start).
+def train(algo, model, venv, games: Games, curriculum: Curriculum, args: argparse.Namespace, out: Path, log, resumed: dict | None, tasks: list | None = None):
+    """Trains for `--hours`, or until `--total-steps`, in chunks of `--chunk` steps. After every chunk the model is saved and checked (and, with `--eval-every`, evaluated at the normal start).
     A failed chunk goes back to the last good checkpoint if the network broke, or restarts the games if a game died.
     Returns the model (it may have been reloaded), the vectorized environment it trained on last (None if the games could not be started again) and the training time in seconds."""
     EpisodeLog = episode_log_callback(out, log, curriculum)
-    deadline = time.time() + args.hours * 3600
+    deadline = float("inf") if args.total_steps else time.time() + args.hours * 3600
     t_train = time.time()
-    last_eval = 0
+    last_eval = int(model.num_timesteps)
+    broken = 0   # chunks in a row that ended with non-finite weights
     sampled_policy = ModelPolicy(lambda: model, deterministic=False)
     hours_before = resumed["train_hours"] if resumed else 0.0
     # the run's name in TensorBoard: what was trained, the seed and when it started; a resumed run keeps its name, so its curve stays in one piece
     run_name = (resumed or {}).get("run_name") or f"{args.preset}{'_lstm' if args.lstm else ''}_s{args.seed}_{time.strftime('%Y%m%d-%H%M')}"
     if resumed:
         log(f"resuming from the checkpoint at {resumed['timesteps']} timesteps ({hours_before:.2f} h already trained, curriculum start {games.radius})")
-    log(f"training PPO for {args.hours:g} h (chunks of {args.chunk} steps)")
-    while time.time() < deadline:
+    log(f"training PPO {f'until {args.total_steps:,} steps' if args.total_steps else f'for {args.hours:g} h'} (chunks of {args.chunk} steps)")
+    while time.time() < deadline and not (args.total_steps and model.num_timesteps >= args.total_steps):
+        if broken > MAX_RELOADS:
+            log(f"the network broke {broken} times in a row: stopping the training")
+            break
+        chunk = min(args.chunk, args.total_steps - int(model.num_timesteps)) if args.total_steps else args.chunk
         try:
-            model.learn(total_timesteps=args.chunk, reset_num_timesteps=False, callback=EpisodeLog(), tb_log_name=run_name, progress_bar=False)
+            model.learn(total_timesteps=chunk, reset_num_timesteps=False, callback=EpisodeLog(), tb_log_name=run_name, progress_bar=False)
             if save_checked(model, out):
+                broken = 0
                 write_json_atomic(out / "checkpoint.json", {"timesteps": int(model.num_timesteps), "radius": games.radius, "train_hours": round(hours_before + (time.time() - t_train) / 3600, 4), "run_name": run_name})
                 log(f"checkpoint at {model.num_timesteps} timesteps ({(time.time() - t_train) / 60:.0f} min of training)")
             else:
                 log(f"checkpoint at {model.num_timesteps} timesteps FAILED the check (unreadable file or non-finite weights): back to the last good one")
+                broken += 1
                 model = reload_good(algo, model, out, log)
-            if args.eval_every and not games.parallel and model.num_timesteps - last_eval >= args.eval_every:
+            if args.eval_every and model.num_timesteps - last_eval >= args.eval_every:
                 last_eval, t_eval = int(model.num_timesteps), time.time()
-                periodic_evaluation(model, games, args, out, log, sampled_policy, last_eval)
+                periodic_evaluation(model, games, args, out, log, sampled_policy, last_eval, tasks)
                 spent = time.time() - t_eval
                 t_train += spent
                 deadline += spent
         except Exception as exc:  # noqa: BLE001 - the game may die in the middle of a night
             log(f"training chunk failed: {type(exc).__name__}: {str(exc)[:200]}")
             if not weights_finite(model):   # the network itself broke (NaN): the games are fine, the model goes back to the last good checkpoint
+                broken += 1
                 model = reload_good(algo, model, out, log)
                 continue
             venv = restart_games(games, log)
@@ -571,14 +612,15 @@ def train(algo, model, venv, games: Games, curriculum: Curriculum, args: argpars
     return model, venv, time.time() - t_train
 
 
-def final_evaluation(model, env: CrewTaskEnv, args: argparse.Namespace, log) -> dict[str, list[dict]]:
-    """The trained policy (deterministic, then sampling from it) and the random policy again, at the normal start, on the same episodes as the baselines."""
-    env.spawn_radius = None   # the evaluation always uses the normal start of the game
+def final_evaluation(model, copies, args: argparse.Namespace, out: Path, log, tasks: list | None, results: dict[str, list[dict]]) -> None:
+    """The trained policy (deterministic, then sampling from it) and the random policy again, at the normal start, like the baselines. Fills `results`; a game that dies here does not lose
+    the run: the model is saved, the report is written with what there is and `eval_ppo.py` plays the evaluation again."""
     log("evaluation of the trained policy (deterministic, then sampling from the policy)")
-    results = {"trained": run_episodes(env, ModelPolicy(lambda: model, deterministic=True), args.episodes_eval, "trained", log)}
-    results["trained_sampled"] = run_episodes(env, ModelPolicy(lambda: model, deterministic=False), args.episodes_eval, "trained", log)
-    results["random_after"] = run_episodes(env, random_policy, args.episodes_eval, "random", log)
-    return results
+    try:
+        for label, policy in (("trained", ModelPolicy(lambda: model, deterministic=True)), ("trained_sampled", ModelPolicy(lambda: model, deterministic=False)), ("random_after", random_policy)):
+            results[label] = run_episodes(copies, policy, args.episodes_eval, label, log, tasks)
+    except Exception as exc:  # noqa: BLE001
+        log(f"the final evaluation failed ({type(exc).__name__}: {str(exc)[:200]}); run it again with: examples/eval_ppo.py --model {out / 'ppo_final'}")
 
 
 # ---------------------------------------------------------------- the run
@@ -589,7 +631,11 @@ def main() -> None:
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     log = make_log(out / "log.txt")
+    tasks = load_eval_tasks() if args.eval_tasks == "fixed" else None
+    asked = argparse.Namespace(**vars(args))   # the options as given, for `run_config.json` (a resumed run changes the hours and the baselines below)
     resumed = read_resume_point(args, out)   # with --resume and a checkpoint: what the interrupted run left (timesteps, curriculum level, training hours)
+    asked.load = args.load
+    run_config.check_resume(out, args)
 
     from stable_baselines3 import PPO as algo
     if args.lstm:
@@ -598,41 +644,41 @@ def main() -> None:
     games = Games(args, log)
     curriculum = Curriculum(args, games)
     t_start = time.time()
-    env = games.open_env()
     results: dict[str, list[dict]] = {}
     try:
-        log("baseline 1/2: random policy")
-        results["random"] = run_episodes(env, random_policy, args.episodes_baseline, "random", log)
-        log("baseline 2/2: scripted PlayerBot (hard)")
-        results["scripted"] = run_episodes(env, None, args.episodes_baseline, "scripted", log)
-
-        games.bank_timers(env)   # what the baselines cost is not part of the training throughput
-        games.timers.clear()
-        games.counts.clear()
-        games.radius = args.curriculum_start if args.curriculum else None
+        env = games.open_env()
+        run_config.save(out, asked, env)
+        games.radius = args.curriculum_start if args.curriculum else None   # for the training; the baselines and the evaluations always play at the normal start
         if resumed is not None and args.curriculum:
             games.radius = resumed["radius"]   # None = the curriculum had already reached the normal start
         env.spawn_radius = games.radius
         venv = games.make_venv(env)
+
+        if resumed is None:
+            log("baseline 1/2: random policy")
+            results["random"] = run_episodes(games.copies(), random_policy, args.episodes_baseline, "random", log, tasks)
+            log("baseline 2/2: scripted PlayerBot (hard)")
+            results["scripted"] = run_episodes(games.copies(), None, args.episodes_baseline, "scripted", log, tasks)
+            write_json_atomic(out / "baselines.json", results)   # for the report of a run that is interrupted and resumed
+        elif (out / "baselines.json").exists():
+            results.update(json.loads((out / "baselines.json").read_text(encoding="utf-8")))
+        if not games.parallel:
+            clear_timers(env)   # what the baselines cost is not part of the training throughput
+
         model = make_model(algo, args, venv, env, out)
         start_steps = int(model.num_timesteps)   # non-zero when continuing a saved model: the throughput counts only the steps of this run
 
-        model, venv, train_seconds = train(algo, model, venv, games, curriculum, args, out, log, resumed)
-        games_lost = venv is None   # every attempt to start the games again failed: there is nothing to evaluate on, but the model and the report are still written
-        if games.parallel:
-            if not games_lost:
-                venv.close()
-                games.open_env()   # the parent plays the evaluations on copy 0 (the others stay open until the end)
-        else:
+        model, venv, train_seconds = train(algo, model, venv, games, curriculum, args, out, log, resumed, tasks)
+        if venv is not None and not games.parallel:
             games.bank_timers(games.env)
         throughput = {"train_seconds": train_seconds, "timers": dict(games.timers), "counts": dict(games.counts)}
         model.save(out / "ppo_final")
+        timesteps = int(model.num_timesteps) - start_steps
 
-        if games_lost:
+        if venv is None:   # every attempt to start the games again failed: there is nothing to evaluate on, but the model and the report are still written
             log("no final evaluation: the games could not be started again (the report has the baselines and the training)")
         else:
-            results.update(final_evaluation(model, games.env, args, log))
-        timesteps = int(model.num_timesteps) - start_steps
+            final_evaluation(model, games.copies(), args, out, log, tasks, results)
     finally:
         games.close()
 
@@ -647,27 +693,14 @@ def read_jsonl(path: Path) -> list[dict]:
     return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()] if path.exists() else []
 
 
-def mean_sd(rs: list[dict], key: str) -> str:
-    v = np.array([r[key] for r in rs], float)
-    return f"{v.mean():.2f} ± {v.std():.2f}" if len(v) else "-"
+REPORT_NAMES = (("random", "random policy (before)"), ("scripted", "scripted PlayerBot (hard)"), ("trained", "**PPO, trained (deterministic)**"),
+                ("trained_sampled", "**PPO, trained (sampling from the policy)**"), ("random_after", "random policy (after)"))
 
 
-def task_spread(rs: list[dict]) -> tuple[str, str, str]:
-    """max, median and how many episodes had 0, 1, 2, 3, 4+ tasks."""
-    t = [int(r["tasks_done"]) for r in rs]
-    if not t:
-        return "-", "-", "-"
-    return str(max(t)), f"{float(np.median(t)):g}", " / ".join(str(sum(1 for x in t if (x == k if k < 4 else x >= 4))) for k in range(5))
-
-
-def evaluation_table(results: dict) -> list[str]:
-    lines = ["## Evaluation (same seeds for every row; tasks done by the agent in one episode)", "", "| policy | episodes | tasks done (mean ± sd) | max | median | episodes with 0 / 1 / 2 / 3 / 4+ tasks | task progress | shaped return | `use` presses |", "|---|---|---|---|---|---|---|---|---|"]
-    for label, name in (("random", "random policy (before)"), ("scripted", "scripted PlayerBot (hard)"), ("trained", "**PPO, trained (deterministic)**"),
-                        ("trained_sampled", "**PPO, trained (sampling from the policy)**"), ("random_after", "random policy (after)")):
-        rs = results.get(label, [])
-        mx, md, dist = task_spread(rs)
-        lines.append(f"| {name} | {len(rs)} | {mean_sd(rs, 'tasks_done')} | {mx} | {md} | {dist} | {mean_sd(rs, 'progress')} | {mean_sd(rs, 'shaped_return')} | {mean_sd(rs, 'use_presses')} |")
-    return lines
+def evaluation_section(results: dict, args: argparse.Namespace) -> list[str]:
+    where = "every policy got the same task lists (`set_tasks`)" if args.eval_tasks == "fixed" else "the game drew the tasks of each episode"
+    return ["## Evaluation (tasks done by the agent in one episode)", "", *evaluation_table({name: results[label] for label, name in REPORT_NAMES if results.get(label)}), "",
+            f"Normal start of the game; {where}. The interval is a bootstrap over the episodes: it measures this policy, not what another training seed would give."]
 
 
 def periodic_evaluation_table(evals: list[dict]) -> list[str]:
@@ -735,7 +768,7 @@ def write_report(out: Path, results: dict, args, timesteps: int, train_seconds: 
              f"- training: **{timesteps:,} environment steps**{continued} in {train_seconds / 3600:.2f} h ({timesteps / max(train_seconds, 1):.1f} steps/s), {len(episodes)} training episodes of {args.max_cycles} steps,"
              f" game recoveries: {recoveries}; whole run {total_seconds / 3600:.2f} h",
              f"- an episode is {args.max_cycles} steps of {args.ticks} physics ticks (1 tick = 1/30 s of game time); 1 task = reaching its console and pressing `use` (assisted level)", ""]
-    lines += evaluation_table(results)
+    lines += evaluation_section(results, args)
     lines += periodic_evaluation_table(read_jsonl(out / "evals.jsonl"))
     lines += throughput_section(args, timesteps, throughput)
     if args.curriculum:
