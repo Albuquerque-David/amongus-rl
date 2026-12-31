@@ -52,7 +52,7 @@ checkout.
 uv run pytest                                              # the test suite (fake mod, no game)
 uv run python scripts/random_match.py                      # one match of random agents
 uv run python scripts/random_match.py --render human       # the same, in the pygame monitor
-uv run python scripts/run_matches.py --crew smart:medium --impostor smart:hard --episodes 20   # bots against bots, with a summary
+uv run python scripts/run_matches.py --crew rule --impostor rule --episodes 20   # bots against bots, with a summary
 ```
 
 `scripts/random_match.py` options:

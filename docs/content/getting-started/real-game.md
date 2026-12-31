@@ -107,11 +107,11 @@ The script creates a Local room with 7 players, starts a match and asks the mod 
 
 ```bash
 uv run python scripts/npc_match.py --port 7777 --peaceful              # bots walk the map and do their tasks
-uv run python scripts/npc_match.py --port 7777 --render human          # the same with the pygame monitor; the impostor kills
+uv run python scripts/npc_match.py --port 7777 --render human          # a normal match, in the pygame monitor
 ```
 
-In `scripts/npc_match.py` every player is a navigating bot (`TaskBot`): crewmates walk to their consoles and do their tasks at the `assisted` level, the impostor
-roams and kills. It prints progress every 300 steps and the winner at the end. Its options are in [Bots](../bots/bots.md#a-match-of-taskbots-scriptsnpc_matchpy).
+In `scripts/npc_match.py` every player is a [`PlayerBot`](../bots/bots.md#playerbot): crewmates do their tasks at the `assisted` level, report bodies and vote; the impostor
+pretends to work, kills and sabotages (with `--peaceful`, it only pretends). It prints progress every 300 steps and the winner at the end. Its options are in [Bots](../bots/bots.md#a-bot-match-on-the-real-game-scriptsnpc_matchpy).
 
 The same in Python:
 

@@ -17,7 +17,7 @@ uv run --extra viz python examples/null_training.py --mode rl --game headless --
 uv run --extra viz --extra tb python examples/null_training.py --mode rl --game headless --seconds 600 --no-plot --out measurements/training/rl --tensorboard   # text only, TensorBoard events
 ```
 
-- `--mode rl` is Gymnasium: you control `player_0` and scripted bots play the others (`rule` bots on the fake mod, `task` bots on the real game).
+- `--mode rl` is Gymnasium: you control `player_0` and scripted bots play the others (`rule` bots on the fake mod, [`PlayerBot`](../bots/bots.md#playerbot) on the real game).
 - `--mode marl` is PettingZoo: every agent is driven by the same policy (parameter sharing). Multi-agent RL is experimental: see [the roadmap](../project/roadmap.md#multi-agent-rl-experimental).
 - With the real game, the script opens the game in the chosen execution mode and closes it at the end (`--no-launch` uses a game that is already open). The match has
   7 players on The Skeld, the `assisted` level and game speed 8. On the fake mod it has 5 players.
@@ -177,4 +177,4 @@ BenchMARL...). What to know:
 - At the end of each episode, `infos[agent]["episode"]` has the standard `r`, `l`, `t` keys of Gymnasium's `RecordEpisodeStatistics` and the Stable-Baselines3
   `Monitor`, which Stable-Baselines3 (`rollout/ep_rew_mean`) and CleanRL read (see [Metrics and recording](../bots/metrics-and-recording.md)).
 - `env.state()` gives the full state, for centralised training (for example QMIX).
-- `single_agent_env(bot=...)` accepts the bots `random`, `rule` and `task` for the other players.
+- `single_agent_env(bot=...)` takes any registered bot for the other players: `random`, `rule`, `player:<level>` or your own (see [Bots](../bots/bots.md)).

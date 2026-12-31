@@ -195,7 +195,7 @@ internal static class Server
                 Connected = true;
                 using var stream = client.GetStream();
                 using var reader = new StreamReader(stream, Encoding.UTF8);
-                using var writer = new StreamWriter(stream, new UTF8Encoding(false)) { AutoFlush = true, NewLine = "\n" };
+                using var writer = new StreamWriter(stream, new UTF8Encoding(false), 1 << 16) { AutoFlush = true, NewLine = "\n" };
                 string? line;
                 int invalid = 0;
                 while ((line = reader.ReadLine()) != null)
@@ -802,7 +802,15 @@ internal static class Ticker
                     if (Enum.TryParse<AmongUs.GameOptions.FloatOptionNames>(fname, out var fn) && o != null) d[fname] = Try(() => o.GetFloat(fn));
                 foreach (var iname in new[] { "DiscussionTime", "NumEmergencyMeetings", "EmergencyCooldown", "NumShortTasks", "NumLongTasks", "NumCommonTasks" })
                     if (Enum.TryParse<AmongUs.GameOptions.Int32OptionNames>(iname, out var inn) && o != null) d[iname] = Try(() => o.GetInt(inn));
-                return JsonSerializer.Serialize(new { type = "get_options", options = d, anonymous_votes = MeetingInfo.Anonymous() });
+                // What the game itself recommends for each number of players (index = players): the reference for whether a room is balanced.
+                var rec = new
+                {
+                    kill_cooldown = Try(() => (int[])AmongUs.GameOptions.NormalGameOptionsV10.RecommendedKillCooldown), impostors = Try(() => (int[])AmongUs.GameOptions.NormalGameOptionsV10.RecommendedImpostors),
+                    max_impostors = Try(() => (int[])AmongUs.GameOptions.NormalGameOptionsV10.MaxImpostors),
+                };
+                var emergencies = new Dictionary<string, object?>();
+                foreach (var ep in PlayerControl.AllPlayerControls) if (ep != null) emergencies[$"player_{ep.PlayerId}"] = Try(() => ep.RemainingEmergencies);
+                return JsonSerializer.Serialize(new { type = "get_options", options = d, anonymous_votes = MeetingInfo.Anonymous(), recommended = rec, emergencies_left = emergencies });
             }
             case "map_consoles": return JsonSerializer.Serialize(DummyActs.MapConsoles()); // diagnostics: the scene's map tables (admin)
             case "bodies_dump": return JsonSerializer.Serialize(DummyActs.Bodies()); // diagnostics
@@ -815,13 +823,16 @@ internal static class Ticker
                 return JsonSerializer.Serialize(new { type = "complete_tasks", completed = doneN });
             }
             case "role_dump": { var rp = FindPlayer(msg.TryGetProperty("player", out var rw) ? rw.GetString() ?? "local" : "local"); return JsonSerializer.Serialize(rp == null ? new { error = "player not found" } : DummyActs.Dump(rp)); } // diagnostics
-            case "set_option": // LAB SHORTCUT (tests only): turns a boolean room option on/off (e.g. AnonymousVotes) to test both modes
+            case "set_option": // LAB SHORTCUT (tests only): changes a room option of this match (on/off, e.g. AnonymousVotes, or a number, e.g. KillCooldown) to test other rooms
             {
                 var opts = GameOptionsManager.Instance?.currentNormalGameOptions;
                 var oname = msg.GetProperty("name").GetString() ?? "";
-                var val = msg.GetProperty("value").GetBoolean();
-                if (opts == null || !Enum.TryParse<AmongUs.GameOptions.BoolOptionNames>(oname, out var bn)) return JsonSerializer.Serialize(new { type = "set_option", error = $"unknown option or no options: {oname}" });
-                opts.SetBool(bn, val);
+                var val = msg.GetProperty("value");
+                bool number = val.ValueKind == JsonValueKind.Number;
+                if (opts != null && !number && Enum.TryParse<AmongUs.GameOptions.BoolOptionNames>(oname, out var bn)) opts.SetBool(bn, val.GetBoolean());
+                else if (opts != null && number && Enum.TryParse<AmongUs.GameOptions.FloatOptionNames>(oname, out var fo)) opts.SetFloat(fo, val.GetSingle());
+                else if (opts != null && number && Enum.TryParse<AmongUs.GameOptions.Int32OptionNames>(oname, out var io)) opts.SetInt(io, val.GetInt32());
+                else return JsonSerializer.Serialize(new { type = "set_option", error = $"unknown option or no options: {oname}" });
                 try { GameManager.Instance.LogicOptions.SetGameOptions(GameOptionsManager.Instance.CurrentGameOptions); } catch (Exception e) { log.LogWarning($"[lab] set_option: LogicOptions.SetGameOptions failed: {e.Message}"); }
                 return JsonSerializer.Serialize(new { type = "set_option", name = oname, value = val, game_reads = MeetingInfo.Anonymous() });
             }
@@ -897,6 +908,27 @@ internal static class Ticker
         return list;
     }
 
+    /// <summary>The room the task list shows for the task's current step. The game moves `StartAt` on after each step only for the local player (`UpdateArrowAndLocation`); a dummy's stayed at the first step's
+    /// room, so for a dummy it is the room of the console the game itself associates with the task now, unless `StartAt` is already one of those.</summary>
+    private static string? RoomOf(PlayerControl pc, PlayerTask task)
+    {
+        var listed = Try(() => task.StartAt.ToString());
+        if (pc.AmOwner || Try(() => task.IsComplete)) return listed;
+        string? next = null;
+        var ship = ShipStatus.Instance;
+        if (ship == null || ship.AllConsoles == null) return listed;
+        foreach (var c in ship.AllConsoles)
+        {
+            if (c == null) continue;
+            var f = Try(() => c.FindTask(pc));
+            if (f == null || f.Id != task.Id) continue;
+            var room = Try(() => c.Room.ToString());
+            if (room == listed) return listed;
+            next ??= room;
+        }
+        return next ?? listed;
+    }
+
     // Inventory for measuring (task assistance, stage A0): each player's tasks and the map's consoles. Read-only.
     private static string TasksReport()
     {
@@ -933,7 +965,7 @@ internal static class Ticker
                     owner_team = Try(() => pc.Data.Role.IsImpostor) ? "impostor" : "crew",
                     id = Try(() => (int)t.Id),
                     type = Try(() => t.TaskType.ToString()),
-                    room = Try(() => t.StartAt.ToString()),
+                    room = RoomOf(pc, t),
                     has_location = Try(() => t.HasLocation),
                     step = Try(() => t.TaskStep),
                     length = Try(() => norm?.Length.ToString()),
@@ -1448,7 +1480,20 @@ internal static class DummyMove
         {
             return pc.moveable && MeetingHud.Instance == null && ExileController.Instance == null && IntroCutscene.Instance == null;
         }
-        catch { return pc.CanMove; } // when in doubt, the game's own answer
+        catch { return false; }
+    }
+}
+
+/// <summary>
+/// The same answer for the game's own rules: `Console.CanUse`, `Vent.CanUse` and `SystemConsole.CanUse` ask `PlayerControl.CanMove`, so a dummy could not start a task, enter a vent or repair while the
+/// local player had a minigame open. Only dummies are affected; the local player keeps the game's answer.
+/// </summary>
+[HarmonyPatch(typeof(PlayerControl), nameof(PlayerControl.CanMove), MethodType.Getter)]
+internal static class DummyCanMovePatch
+{
+    public static void Postfix(PlayerControl __instance, ref bool __result)
+    {
+        if (__instance.isDummy && !__instance.AmOwner && Safety.Allowed) __result = DummyMove.CanMove(__instance);
     }
 }
 

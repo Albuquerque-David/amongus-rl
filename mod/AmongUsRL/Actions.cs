@@ -47,14 +47,29 @@ internal static class Acts
     // Sabotage: button enabled and off cooldown (shared), no sabotage in progress and no closed doors (the game itself blocks in those cases).
     private static bool SabotageAllowed(HudManager hud)
     {
-        // Dead players do not open the sabotage map (the button shows, but the game does not open it): the mask does not promise this action to the Impostor Ghost.
-        if (Try(() => PlayerControl.LocalPlayer.Data.IsDead)) return false;
-        if (!Usable(hud.SabotageButton) || Try(() => hud.SabotageButton.isCoolingDown)) return false;
-        if (SabotageActive()) return false;
-        if (DummyActs.SabotageTimerValue() > 0.01f) return false; // cooldown of the sabotage SYSTEM (the game ignores sabotage until it reaches zero; it is separate from the HUD button's)
-        var overlay = Try(() => MapBehaviour.Instance != null ? MapBehaviour.Instance.infectedOverlay : null);
-        return overlay == null || !Try(() => overlay.DoorsPreventingSabotage);
+        return SabotageMapReachable(hud) && !Try(() => hud.SabotageButton.isCoolingDown) && SystemsReady();
     }
+
+    // Dead players do not open the sabotage map (the button shows, but the game does not open it): the mask does not promise this action to the Impostor Ghost.
+    private static bool SabotageMapReachable(HudManager hud) => !Try(() => PlayerControl.LocalPlayer.Data.IsDead) && Usable(hud.SabotageButton);
+
+    // The game's rule for the lights, the reactor... (`InfectedOverlay.CanUseSabotage`): none in progress, the cooldown of the sabotage SYSTEM over (separate from the HUD button's), every door open.
+    private static bool SystemsReady() => !SabotageActive() && DummyActs.SabotageTimerValue() <= 0.01f && DoorsClosed() == 0;
+
+    /// <summary>What the game's sabotage map would accept now, for any impostor (measured in the map, `sabotage_probe`): the doors of a room, when no sabotage is in progress
+    /// (`InfectedOverlay.CanUseDoors`) and that room's own timer is over (30 s from the moment they shut), even with other doors shut or in the cooldown of the other sabotages; and those by `SystemsReady`.</summary>
+    internal static List<string> SabotagesNow()
+    {
+        var now = new List<string>();
+        if (SabotageActive()) return now;
+        bool systems = SystemsReady();
+        var rooms = DoorRooms();
+        foreach (var name in AvailableSabotages())
+            if (DoorSlot(name) is int slot ? slot < rooms.Count && DoorTimer(rooms[slot]) <= 0f : systems) now.Add(name);
+        return now;
+    }
+
+    private static int? DoorSlot(string name) => name.StartsWith("door_") && int.TryParse(name.AsSpan(5), out var slot) ? slot : null;
 
     /// <summary>Is an ability effect in progress (the player can undo it or the panel is open)? In that case the button's "cooldown" is the effect's duration and pressing is valid.</summary>
     private static bool EffectActive(PlayerControl me)
@@ -159,7 +174,7 @@ internal static class Acts
             foreach (var o in PlayerControl.AllPlayerControls) if (o.PlayerId != me.PlayerId && o.Data != null && !o.Data.IsDead) ids.Add($"player_{o.PlayerId}");
             can["targets"] = ids;
         }
-        if ((bool)can["sabotage"]) can["sabotages"] = AvailableSabotages();
+        if (SabotageMapReachable(hud)) can["sabotages"] = SabotagesNow();   // not only when the button is ready: the doors do not wait for the sabotage cooldown
         // The Spirit Guide (ghost) can choose the images without the panel: valid with the cooldown ready and a living player nearby (the game's target is the nearest).
         var sg = Try(() => me.Data.Role?.TryCast<SpiritGuideRole>());
         if (sg != null && Try(() => me.Data.IsDead) && !Try(() => sg.IsCoolingDown) && MeetingHud.Instance == null)
@@ -225,6 +240,21 @@ internal static class Acts
             return n;
         }
         catch { return 0; }
+    }
+
+    /// <summary>How much is left until the doors of a room can be shut again, as a fraction (the game's own timer, per room; 0 = now). Doors that the game opens by itself and doors that players open are two systems.</summary>
+    internal static float DoorTimer(SystemTypes room)
+    {
+        try
+        {
+            var ship = ShipStatus.Instance;
+            if (ship == null || ship.Systems == null || !ship.Systems.TryGetValue(SystemTypes.Doors, out var sys)) return 0f;
+            var auto = sys.TryCast<AutoDoorsSystemType>();
+            if (auto != null) return auto.GetTimer(room);
+            var manual = sys.TryCast<DoorsSystemType>();
+            return manual != null ? manual.GetTimer(room) : 0f;
+        }
+        catch { return 0f; }
     }
 
     internal static List<SystemTypes> DoorRooms()
@@ -375,7 +405,7 @@ internal static class Acts
     private static void Sabotage(PlayerControl me, string name)
     {
         var hud = Acts.Hud();
-        if (hud == null || !SabotageAllowed(hud) || !AvailableSabotages().Contains(name)) return;
+        if (hud == null || !SabotageMapReachable(hud) || !SabotagesNow().Contains(name)) return;
         if (name.StartsWith("door_") && int.TryParse(name.AsSpan(5), out var slot))
         {
             var rooms = DoorRooms();

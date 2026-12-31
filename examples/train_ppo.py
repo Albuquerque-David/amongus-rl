@@ -4,13 +4,13 @@
   uv run --extra train --extra viz --extra tb python examples/train_ppo.py --hours 0.05 --episodes-baseline 1 --episodes-eval 1   # a short smoke run
 
 What it does, in order (everything goes to `--out`, default `measurements/training/ppo/`):
-  1. baselines: a random policy and the scripted `TaskBot` (which reads the task list: a privileged reference, not a fair opponent) play a few episodes as the agent;
+  1. baselines: a random policy and the scripted `PlayerBot` (level `hard`: it sees what the agent sees, and knows the map) play a few episodes as the agent;
   2. training for `--hours`, with verified checkpoints (`--resume` continues after a crash or a power cut) and TensorBoard curves (`uv run --extra tb tensorboard --logdir <out>/tb`), recovering by itself if a game dies;
   3. evaluation of the trained policy at the normal start of the game, with the same episodes as the baselines;
   4. `REPORT.md`, `learning_curve.html` / `.png` and `episodes.jsonl`.
 
 The learning problem (a deliberately small first version):
-  * the agent is `player_0`, forced to be a crewmate (lab shortcut `set_roles`); the other six players are `task` bots that never kill (`TaskBot.kill_enabled = False`), and the end of the match is
+  * the agent is `player_0`, forced to be a crewmate (lab shortcut `set_roles`); the other six players are peaceful `player` bots (`kills=False, sabotages=False`), and the end of the match is
     turned off, so an episode is `--max-cycles` steps of "do as many tasks as you can". The assisted level completes a task after a few seconds at its console (no minigame solving);
   * observation: the environment's full default observation, every key, flattened, plus the action mask; its two images (the local map around the player and the game's own map, filled
     while the agent has it open) are read by a small CNN each (`map_extractor.py`);
@@ -603,7 +603,7 @@ def main() -> None:
     try:
         log("baseline 1/2: random policy")
         results["random"] = run_episodes(env, random_policy, args.episodes_baseline, "random", log)
-        log("baseline 2/2: scripted TaskBot (privileged reference)")
+        log("baseline 2/2: scripted PlayerBot (hard)")
         results["scripted"] = run_episodes(env, None, args.episodes_baseline, "scripted", log)
 
         games.bank_timers(env)   # what the baselines cost is not part of the training throughput
@@ -662,7 +662,7 @@ def task_spread(rs: list[dict]) -> tuple[str, str, str]:
 
 def evaluation_table(results: dict) -> list[str]:
     lines = ["## Evaluation (same seeds for every row; tasks done by the agent in one episode)", "", "| policy | episodes | tasks done (mean ± sd) | max | median | episodes with 0 / 1 / 2 / 3 / 4+ tasks | task progress | shaped return | `use` presses |", "|---|---|---|---|---|---|---|---|---|"]
-    for label, name in (("random", "random policy (before)"), ("scripted", "scripted TaskBot (privileged reference)"), ("trained", "**PPO, trained (deterministic)**"),
+    for label, name in (("random", "random policy (before)"), ("scripted", "scripted PlayerBot (hard)"), ("trained", "**PPO, trained (deterministic)**"),
                         ("trained_sampled", "**PPO, trained (sampling from the policy)**"), ("random_after", "random policy (after)")):
         rs = results.get(label, [])
         mx, md, dist = task_spread(rs)

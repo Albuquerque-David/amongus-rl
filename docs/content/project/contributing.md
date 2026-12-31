@@ -36,7 +36,7 @@ What the suite covers:
 | Optional observation keys (`extra_obs`: vitals, pet) and the `pets` option | `test_extra_obs.py` |
 | Action space and mask, ghosts, semantic choices | `test_actions.py` |
 | Optional reward terms (`intermediate_rewards`) and the no-leak rule | `test_rewards.py` |
-| LLM chat: clients, what the model is given, wrappers, `SmartBot(chat="llm")` (fake servers, no network) | `test_llm.py` |
+| LLM chat: clients, what the model is given, wrappers, `PlayerBot(chat="llm")` (fake servers, no network) | `test_llm.py` |
 | Assistance, director, launcher modes, strict and realtime time | `test_assist.py`, `test_director.py`, `test_launcher.py`, `test_realtime.py` |
 | Bots API, names, metrics, training loops, debug mode, PPO example rewards | `test_botapi.py`, `test_names.py`, `test_metrics.py`, `test_training.py`, `test_debug.py`, `test_crew_task_env.py` |
 | PPO example: the policy trains, saves, loads and acts (needs the `train` extra; skipped without it) | `test_example_training.py` |

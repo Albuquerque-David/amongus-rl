@@ -39,9 +39,9 @@ def test_a_clean_run_reports_no_problem_and_names_the_reward_terms():
     env.close()
 
 
-def test_smartbots_play_clean_under_debug():
+def test_playerbots_play_clean_under_debug():
     env = amongus_v1.parallel_env(num_players=5, max_cycles=300, debug=True)
-    bots = {a: make_bot("smart:hard", env.layout, seed=i, index=i) for i, a in enumerate(env.possible_agents)}
+    bots = {a: make_bot("player:hard", env.layout, seed=i, index=i) for i, a in enumerate(env.possible_agents)}
     run_episode(env, seed=3, bots=bots)
     assert env.debug_report()["ok"]
     env.close()

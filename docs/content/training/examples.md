@@ -186,7 +186,7 @@ class DiscreteEnv(gym.Env):
 
     def __init__(self, game: str = "fake", port: int = 7777, max_cycles: int = 300, time_scale: float = 8.0):
         super().__init__()
-        self.inner = amongus_v1.single_agent_env(agent="player_0", bot="rule" if game == "fake" else "task", **env_kwargs(game, port, max_cycles, time_scale))
+        self.inner = amongus_v1.single_agent_env(agent="player_0", bot="rule" if game == "fake" else "player", **env_kwargs(game, port, max_cycles, time_scale))
         self.flat = Flattener(self.inner.observation_space)
         self.observation_space = gym.spaces.Box(-1.0, 1.0, (self.flat.size,), np.float32)
         self.action_space = gym.spaces.Discrete(N_ACTIONS)

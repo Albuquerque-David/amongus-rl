@@ -6,15 +6,15 @@ import logging
 import socket
 import threading
 import time
-from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import numpy as np
 import pytest
 
 from amongus_rl import amongus_v1, protocol
-from amongus_rl.botapi import LEVELS, SmartBot, make_bot
+from amongus_rl.botapi import make_bot
 from amongus_rl.llm import DEFAULT_SYSTEM_PROMPT, LLMChat, LLMChatParallelWrapper, LLMChatWrapper, LLMError, LLMSpeaker, chat_view, describe, sanitize
+from amongus_rl.playerbot import PlayerBot
 
 REPLY = "i was in admin, where was everyone?"
 
@@ -321,37 +321,52 @@ def test_a_reply_that_comes_after_the_chat_closed_is_dropped():
 
 
 # ---------------------------------------------------------------- scripted bots
-def test_smartbot_speaks_through_the_model_in_meetings(server):
-    env, _, infos = make_env(5)
+def _crew(env):
     for p in env._state["players"]:
         p["alive"], p["role"], p["role_type"] = True, "crew", "Crewmate"
-    talk = replace(LEVELS["expert"], talk=1.0)
-    bot = SmartBot(env.layout, seed=0, skill=talk, index=0, chat="llm", llm=LLMChat(base_url=server.url), llm_options={"wait_for_response": True})
-    bot.bind(map_size=env.map_size)
-    env._state["phase"] = "playing"
-    assert bot.act(env._observe("player_0"), infos["player_0"])["chat"] == "" and not server.requests   # the fake mod's open chat outside a meeting: the bot stays quiet
-    meeting_state(env)
-    assert bot.act(env._observe("player_0"), {"chat": []})["chat"] == REPLY
-    assert bot.act(env._observe("player_0"), {"chat": []})["chat"] == "" and len(server.requests) == 1    # once per meeting
-    template = SmartBot(env.layout, seed=0, skill=talk, index=0)                                      # the default is unchanged
+
+
+def test_playerbot_speaks_through_the_model_in_meetings(server):
+    env, _, infos = make_env(5)
+    _crew(env)
+    bot = PlayerBot(env.layout, seed=0, index=0, chat="llm", llm=LLMChat(base_url=server.url), llm_options={"wait_for_response": True})
+    template = PlayerBot(env.layout, seed=0, index=0)                                                     # the default: its own lines
     assert template.chat_mode == "template" and template.speaker is None
-    assert template.act(env._observe("player_0"), {"chat": []})["chat"] not in ("", REPLY)
-    via_registry = make_bot("smart:hard", env.layout, index=2, chat="llm", llm=LLMChat(base_url=server.url))
-    assert via_registry.speaker is not None and via_registry.speaker.index == 2
-    with pytest.raises(ValueError):
-        SmartBot(env.layout, chat="llm")
+    env._state["phase"] = "playing"
+    for b in (bot, template):
+        b.bind(map_size=env.map_size)
+        assert b.act(env._observe("player_0"), infos["player_0"])["chat"] == "" and not server.requests   # the fake mod's open chat outside a meeting: the bot stays quiet
+    meeting_state(env)
+    said = [bot.act(env._observe("player_0"), {"chat": []})["chat"] for _ in range(80)]
+    assert [s for s in said if s] == [REPLY] and len(server.requests) == 1                                # once per meeting, and none of its own lines
+    own = [s for s in (template.act(env._observe("player_0"), {"chat": []})["chat"] for _ in range(80)) if s]
+    assert own and REPLY not in own
+    assert said.index(REPLY) > 0, "it takes its time before it speaks"
     env.close()
 
 
-def test_smartbot_with_the_model_waits_for_delay_steps_before_asking(server):
+def test_playerbot_with_the_model_from_the_registry_and_without_a_model(server):
     env, _, _ = make_env(5)
-    for p in env._state["players"]:
-        p["alive"], p["role"], p["role_type"] = True, "crew", "Crewmate"
-    bot = SmartBot(env.layout, seed=0, skill=replace(LEVELS["expert"], talk=1.0), index=0, chat="llm", llm=LLMChat(base_url=server.url),
-                   llm_options={"wait_for_response": True, "delay_steps": 3})
+    bot = make_bot("player:hard", env.layout, index=2, chat="llm", llm=LLMChat(base_url=server.url))
+    assert bot.speaker is not None and bot.speaker.index == 2 and bot.level.name == "hard"
+    with pytest.raises(ValueError):
+        PlayerBot(env.layout, chat="llm")
+    with pytest.raises(ValueError):
+        PlayerBot(env.layout, chat="other")
+    env.close()
+
+
+def test_playerbot_forgets_the_models_chat_at_a_new_episode(server):
+    env, _, _ = make_env(5)
+    _crew(env)
+    bot = PlayerBot(env.layout, seed=0, index=0, chat="llm", llm=LLMChat(base_url=server.url), llm_options={"wait_for_response": True})
+    bot.bind(map_size=env.map_size)
     meeting_state(env)
-    said = [bot.act(env._observe("player_0"), {"chat": []})["chat"] for _ in range(6)]
-    assert said.count(REPLY) == 1 and said.index(REPLY) >= 3 and len(server.requests) == 1
+    for episode in (1, 2):
+        said = [bot.act(env._observe("player_0"), {"chat": [{"from": "player_1", "text": "hello"}] if k == 0 else []})["chat"] for k in range(60)]
+        assert said.count(REPLY) == 1 and len(server.requests) == episode
+        bot.reset()
+        assert not bot.speaker._chat and not bot.speaker.pending
     env.close()
 
 

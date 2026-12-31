@@ -1,4 +1,4 @@
-"""Evaluates a saved PPO policy on the NORMAL start of the game, next to a random policy and the scripted TaskBot, with the same starting seeds for everyone.
+"""Evaluates a saved PPO policy on the NORMAL start of the game, next to a random policy and the scripted PlayerBot, with the same starting seeds for everyone.
 
   uv run --extra train python examples/eval_ppo.py --model measurements/training/ppo/ppo_final --preset poc --episodes 20
 
@@ -60,7 +60,7 @@ def main() -> None:
         results["ppo_deterministic"] = run_episodes(env, ModelPolicy(lambda: model, deterministic=True), args.episodes, "ppo_det", log)
         if not args.skip_baselines:
             results["random"] = run_episodes(env, lambda e, o: int(e.action_space.sample()), args.episodes, "random", log)
-            results["scripted_taskbot"] = run_episodes(env, None, args.episodes, "scripted", log)
+            results["scripted_playerbot"] = run_episodes(env, None, args.episodes, "scripted", log)
     finally:
         env.close()
         log("game closed and confirmed: " + str(bool(launcher.stop() and not running() and not port_open(args.port))))

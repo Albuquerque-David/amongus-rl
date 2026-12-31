@@ -49,7 +49,7 @@ def run(kind: str, game: str, seconds: float, *, port: int = 7777, monitor: bool
         else:
             kwargs.update(num_players=7, mod_address=("127.0.0.1", port), auto_start=True, map_name="Skeld", assist=AssistConfig.from_yaml("config/assist_tasks.yaml", "assisted"),
                           mod_config={"time_scale": time_scale, "uncap_frame_rate": True, "disable_game_end": False})
-        env = amongus_v1.single_agent_env(agent="player_0", bot="task" if game != "fake" else "rule", **kwargs) if kind == "rl" else amongus_v1.parallel_env(**kwargs)
+        env = amongus_v1.single_agent_env(agent="player_0", bot="player" if game != "fake" else "rule", **kwargs) if kind == "rl" else amongus_v1.parallel_env(**kwargs)
         if plot:
             show = {"window": True, "image": False}.get(plot_mode)   # None (auto): open the plot window when there is a display
             live = LivePlot("RL (single agent), null learner" if kind == "rl" else "MARL (all agents), null learner", RL_CHARTS if kind == "rl" else MARL_CHARTS, show=show)

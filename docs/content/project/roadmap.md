@@ -39,7 +39,10 @@ What the current version does not do yet, and the limits you should know before 
 ## Bots
 
 - The bots vote and sabotage only through the assisted menu choices, never by mouse.
-- `SmartBot` does not use vents; its deduction is simple (what it saw, who was near a body, accusations in the chat).
+- `PlayerBot` does not use role abilities, cameras, vitals or the admin table, and it plans no path through closed doors.
+- `PlayerBot` needs the map geometry to walk, so on the fake mod it only reports, talks and votes.
+- **Removed in v0.2.0:** the earlier bots `TaskBot` (`task`) and `SmartBot` (`smart`), replaced by `PlayerBot`. In your code and commands, change `task` and
+  `smart:<level>` to `player:<level>` (`easy`, `normal` or `hard`), and `TaskBot.kill_enabled = False` to `PlayerBot(kills=False, sabotages=False)`.
 
 ## Multi-agent RL (experimental)
 

@@ -18,7 +18,8 @@ Stable-Baselines3, and a multi-agent PPO.
 </div>
 </div>
 
-*The real game, one 600-step episode each, at twice the game's speed; the agent is Bot0, in red.*
+*The real game, one 600-step episode each, at twice the game's speed; the agent is Bot0, in red. This policy was trained and recorded with an earlier bot, `TaskBot`
+(since removed), in the other seats.*
 
 ## Requirements
 
@@ -41,8 +42,8 @@ Give each run its own `--out` folder: `episodes.jsonl` and `log.txt` are appende
 
 A run does, in order (everything goes to `--out`, by default `measurements/training/ppo/`):
 
-1. **Baselines:** a random policy and the scripted `TaskBot` play `--episodes-baseline` episodes each as the agent. `TaskBot` reads the task list: it is a privileged
-   reference, not a fair opponent.
+1. **Baselines:** a random policy and a scripted [`PlayerBot`](../bots/bots.md#playerbot) at level `hard` play `--episodes-baseline` episodes each as the agent. `PlayerBot` sees
+   what the agent sees, plus the map's floor plan.
 2. **Training** for `--hours`, with verified checkpoints every `--chunk` steps and TensorBoard curves. If a game dies, the script restarts it and goes on (see
    [Checkpoints, crashes and `--resume`](#checkpoints-crashes-and---resume) for when that fails).
 3. **Evaluation** of the trained policy at the normal start of the game, on the same seeds as the baselines: deterministic, then sampling from the policy, then the random
@@ -51,7 +52,7 @@ A run does, in order (everything goes to `--out`, by default `measurements/train
 
 ## The learning problem
 
-- The agent is `player_0`, forced to be a crewmate (lab shortcut `set_roles`). The other six players are `task` bots that never kill. The end of the match is turned off
+- The agent is `player_0`, forced to be a crewmate (lab shortcut `set_roles`). The other six players are peaceful `PlayerBot`s (`kills=False, sabotages=False`). The end of the match is turned off
   (`disable_game_end`), so an episode is `--max-cycles` steps of "do as many tasks as you can". With the default 5 ticks per step, 600 steps are 100 s of game time.
 - The `assisted` level completes a task after a few seconds at its console, with the minigame open; nothing is solved on screen (see [Assistance](../environment/assistance.md)).
 - Only the agent is rewarded; the bots learn nothing.
@@ -273,7 +274,7 @@ uv run --extra train python examples/eval_ppo.py --model measurements/training/p
 uv run --extra train python scripts/watch_parallel.py --model measurements/training/ppo/ppo_final --preset poc --copies 4
 ```
 
-`examples/eval_ppo.py` plays the trained policy (sampling, then deterministic), a random policy and the scripted `TaskBot` at the normal start, on the same seeds. It
+`examples/eval_ppo.py` plays the trained policy (sampling, then deterministic), a random policy and the scripted `PlayerBot` (level `hard`) at the normal start, on the same seeds. It
 writes `<model>_eval.json` and `<model>_eval.md` (tasks per episode: mean and standard error, max, median, distribution; task progress; median step of the first task)
 and closes the game. It opens the game itself (`headless`) and runs at speed 8 with 5 ticks per step.
 

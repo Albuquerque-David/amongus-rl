@@ -14,6 +14,7 @@ import heapq
 import json
 import math
 import os
+from array import array
 from collections import deque
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -24,6 +25,7 @@ from .layout import move_towards
 
 MAPS_ENV = "AMONGUS_RL_MAPS"
 DEFAULT_DIR = "measurements/maps"
+MAX_FIELDS = 300   # distance fields kept in memory, under 1 MB each on the Skeld
 _SQRT2 = math.sqrt(2.0)
 _NEIGHBORS = ((1, 0, 1.0), (-1, 0, 1.0), (0, 1, 1.0), (0, -1, 1.0), (1, 1, _SQRT2), (1, -1, _SQRT2), (-1, 1, _SQRT2), (-1, -1, _SQRT2))
 
@@ -90,6 +92,7 @@ class MapGeometry:
     _smooth_cache: dict = field(default_factory=dict, repr=False)
     _visited: object = field(default=None, repr=False)
     _fields: dict = field(default_factory=dict, repr=False)                         # distance fields: (margin, goal, radius, need_los, y_below) -> (costs, padded walkable grid, row stride); see `_field_path`
+    _flat: dict[int, list] = field(default_factory=dict, repr=False)                # the padded walkable grid of each margin, shared by its fields
     use_fields: bool = True                                                         # plan with distance fields (one Dijkstra per destination, reused by every start); False = A* per (start, goal)
     _fail_regions: dict = field(default_factory=dict, repr=False)                   # goal options -> cells from which that goal is unreachable (what a failed search explored)
 
@@ -430,12 +433,13 @@ class MapGeometry:
         self._visited = best.keys()   # the open list ran dry: `best` is the whole region reachable from the start
         return None
 
-    def _field(self, g: np.ndarray, margin: int, goal: tuple[float, float], radius: float, need_los: bool, y_below: float | None) -> tuple[list, list, int]:
+    def _field(self, g: np.ndarray, margin: int, goal: tuple[float, float], radius: float, need_los: bool, y_below: float | None) -> tuple[array, list, int]:
         """The cost, in cells, of the cheapest walk from EVERY cell of the grid to a cell where the walk may stop for this goal (within `radius` of it, below `y_below`, with a clear line of sight if
-        `need_los`): one multi-source Dijkstra, shared by all the starts. Padded by one cell of non-walkable border (no bounds checks); returns (costs as a flat list, the padded walkable grid as a flat list, row stride)."""
+        `need_los`): one multi-source Dijkstra, shared by all the starts. Padded by one cell of non-walkable border (no bounds checks); returns (costs as a flat array, the padded walkable grid as a flat list, row stride)."""
         key = (margin, goal, radius, need_los, y_below)
-        hit = self._fields.get(key)
+        hit = self._fields.pop(key, None)
         if hit is not None:
+            self._fields[key] = hit   # the most recently used one goes last
             return hit
         ny, nx = g.shape
         stride = nx + 2
@@ -453,7 +457,7 @@ class MapGeometry:
             sources.append((int(js[k]) + 1) * stride + int(is_[k]) + 1)
         pad = np.zeros((ny + 2, stride), dtype=bool)
         pad[1:-1, 1:-1] = g
-        walk = pad.ravel().tolist()
+        walk = self._flat.setdefault(margin, pad.ravel().tolist())   # the same for every goal: kept once
         inf = float("inf")
         dist = [inf] * len(walk)
         heap = [(0.0, k) for k in sources]
@@ -477,9 +481,9 @@ class MapGeometry:
                 if nc < dist[n]:
                     dist[n] = nc
                     push(heap, (nc, n))
-        if len(self._fields) > 600:   # about 0.8 MB each as a Python list: keep the memory bounded
-            self._fields.clear()
-        self._fields[key] = (dist, walk, stride)
+        while len(self._fields) >= MAX_FIELDS:
+            del self._fields[next(iter(self._fields))]   # the one unused for longest
+        self._fields[key] = (array("d", dist), walk, stride)   # an array: a list of floats takes several times the memory
         return self._fields[key]
 
     def _field_path(self, g: np.ndarray, margin: int, s: tuple[int, int], goal: tuple[float, float], radius: float, need_los: bool, y_below: float | None) -> list[tuple[float, float]] | None:
@@ -561,6 +565,15 @@ class Navigator:
         self.wiggle_steps = 10     # "wiggle" steps (another direction) after getting stuck: whoever hits a wall corner tries a neighbouring direction, like a human
         self._wiggle = 0
         self._wiggles = 0
+        self._moves: list[int] = []   # the last steps to the goal, worked out one by one (see `_final_moves`)
+        self._closest: tuple[float, float] | None = None   # where those steps end, when no step lands exactly where the walk may stop
+        self.circle_walk = 8.0     # walking this far without leaving a square `circle_size` units wide is going round in circles, whatever the pattern
+        self.circle_size = 2.0
+        self.circle_steps = 150    # the same for this many steps, however little it moved
+        self.give_up = 10          # times it tries again from somewhere else near before it says there is no way
+        self._trail: list[tuple[float, float]] = []
+        self._trail_length = 0.0
+        self._circles = 0
         self._rng = np.random.default_rng(0)
 
     def set_goal(self, goal: tuple[float, float], radius: float = 0.0, need_los: bool = False, y_below: float | None = None) -> bool:
@@ -568,6 +581,8 @@ class Navigator:
         self.goal, self.radius, self.need_los, self.y_below, self.path, self._hist, self.replans = goal, radius, need_los, y_below, None, [], 0
         self.failed, self._fail_steps = False, 0
         self._wiggle = self._wiggles = 0
+        self._moves, self._closest = [], None
+        self._trail, self._trail_length, self._circles = [], 0.0, 0
         return True
 
     def _plan(self, pos: tuple[float, float]) -> bool:
@@ -580,8 +595,7 @@ class Navigator:
         """(movement 0..8, arrived?). Movement 0 when arrived or when there is no path."""
         if self.goal is None:
             return 0, True
-        if math.hypot(self.goal[0] - pos[0], self.goal[1] - pos[1]) <= max(self.radius, 0.0) + (self.arrive if self.radius == 0 else 0.0) \
-                and (not self.need_los or self.geo.visible(pos, self.goal)) and (self.y_below is None or pos[1] < self.y_below):
+        if self._arrived(pos):
             return 0, True
         self._hist = (self._hist + [pos])[-self.stuck_steps:]
         stuck = len(self._hist) == self.stuck_steps and math.dist(self._hist[0], self._hist[-1]) < 0.06
@@ -590,6 +604,25 @@ class Navigator:
             if self._fail_steps < self.retry_after:
                 return 0, False
             self.failed, self._fail_steps = False, 0
+        if self._circling(pos):
+            self._circles += 1
+            if self._circles % self.give_up == 0:                # it does not get there from here: the caller may choose another place, or insist
+                self.failed, self.path = True, None
+                return 0, False
+            self._moves = self._detour(pos, 0.4, steps=8)
+        if self._moves:
+            return self._moves.pop(0), False
+        h = self._hist
+        if len(h) >= 4 and math.dist(h[-1], h[-3]) < 0.03 and math.dist(h[-2], h[-4]) < 0.03 and math.dist(h[-1], h[-2]) > 0.05:   # back and forth over the same two points
+            self._moves = self._final_moves(pos, math.dist(h[-1], h[-2]))
+            self._hist = []
+            if self._moves:
+                return self._moves.pop(0), False
+            if self._arrived(pos):                    # no closer place than this one
+                return 0, True
+            self._moves = self._detour(pos, math.dist(h[-1], h[-2]))
+            if self._moves:
+                return self._moves.pop(0), False
         if self.path is None or stuck or self._off_path(pos):
             if self.path is not None:
                 self.replans += 1
@@ -608,6 +641,69 @@ class Navigator:
             self._wiggle -= 1
             return self._other_move(dx, dy), False
         return self._safe_move(pos, dx, dy), False
+
+    def _circling(self, pos: tuple[float, float]) -> bool:
+        """It has walked `circle_walk` units (or spent `circle_steps` steps) around the same spot; then it starts measuring again."""
+        if self._trail:
+            self._trail_length += math.dist(self._trail[-1], pos)
+        self._trail.append(pos)
+        if self._trail_length < self.circle_walk and len(self._trail) < self.circle_steps:
+            return False
+        xs, ys = zip(*self._trail)
+        self._trail, self._trail_length = [], 0.0
+        return max(max(xs) - min(xs), max(ys) - min(ys)) < self.circle_size
+
+    def _arrived(self, pos: tuple[float, float]) -> bool:
+        """`pos` is a place where the walk may stop."""
+        near = math.dist(self.goal, pos) <= max(self.radius, 0.0) + (self.arrive if self.radius == 0 else 0.0) or self._closest is not None and math.dist(self._closest, pos) < 0.1
+        return near and self._allowed(pos)
+
+    def _allowed(self, pos: tuple[float, float]) -> bool:
+        """The goal can be used from `pos`, its distance aside."""
+        return (not self.need_los or self.geo.visible(pos, self.goal)) and (self.y_below is None or pos[1] < self.y_below)
+
+    def _final_moves(self, pos: tuple[float, float], stride: float, depth: int = 5) -> list[int]:
+        """The shortest sequence of up to `depth` moves of length `stride` that ends where the walk may stop. A step can be longer than what is left to walk: heading straight for the goal then overshoots it
+        back and forth for ever, while the right pair of directions lands on it. If the goal is this near and no sequence lands on it, the one that ends the closest, which then counts as arriving;
+        empty if the goal is farther away than that (it is going back and forth for another reason, such as a corner)."""
+        self._closest = None
+        near = max(self.radius, 0.0) + stride
+        here = math.dist(self.goal, pos)
+        best: tuple[float, list[int], tuple[float, float]] | None = (here, [], pos) if here <= near and self._allowed(pos) else None
+        moves = [(d + 1, math.sin(d * math.pi / 4) * stride, math.cos(d * math.pi / 4) * stride) for d in range(8)]
+        frontier, seen = [(pos, [])], {(round(20 * pos[0]), round(20 * pos[1]))}
+        for _ in range(depth):
+            following = []
+            for (x, y), done in frontier:
+                for m, dx, dy in moves:
+                    q = (x + dx, y + dy)
+                    key = (round(20 * q[0]), round(20 * q[1]))   # 0.05 units
+                    if key in seen or not (self.geo.is_walkable(x + dx / 2, y + dy / 2) and self.geo.is_walkable(*q)):
+                        continue
+                    seen.add(key)
+                    if self._arrived(q):
+                        return [*done, m]
+                    d = math.dist(self.goal, q)
+                    if d <= near and (best is None or d < best[0]) and self._allowed(q):
+                        best = (d, [*done, m], q)
+                    following.append((q, [*done, m]))
+            frontier = following
+        if best is None:
+            return []
+        self._closest = best[2]
+        return best[1]
+
+    def _detour(self, pos: tuple[float, float], stride: float, steps: int = 4) -> list[int]:
+        """A few random steps over free floor, to approach from somewhere else."""
+        out: list[int] = []
+        for _ in range(steps):
+            free = [d for d in range(8) if self.geo.is_walkable(pos[0] + math.sin(d * math.pi / 4) * stride, pos[1] + math.cos(d * math.pi / 4) * stride)]
+            if not free:
+                break
+            d = free[int(self._rng.integers(len(free)))]
+            pos = (pos[0] + math.sin(d * math.pi / 4) * stride, pos[1] + math.cos(d * math.pi / 4) * stride)
+            out.append(d + 1)
+        return out
 
     def _safe_move(self, pos: tuple[float, float], dx: float, dy: float, probe: float = 0.3) -> int:
         """The one of the 8 directions closest to the heading whose next step lands in walkable area. There are only 8 directions: the one closest to the heading can push the player against a wall corner

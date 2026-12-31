@@ -8,7 +8,7 @@ Three pieces, standard library only (no new dependency):
 - `LLMSpeaker`: one player's voice. It reads that player's own observation and `infos` every step, keeps the chat it has read and a short memory of what it saw, and
   decides when to ask the model (rate limit: at most `max_messages` per meeting) and when the reply goes into the action (`wait_for_response`).
 - `LLMChatWrapper` (Gymnasium, single agent) and `LLMChatParallelWrapper` (PettingZoo parallel): fill `action["chat"]` from the model for the chosen agents while the policy
-  chooses everything else. Scripted bots use the same speaker: `SmartBot(..., chat="llm", llm=LLMChat())`.
+  chooses everything else. Scripted bots use the same speaker: `PlayerBot(..., chat="llm", llm=LLMChat())`.
 
 What the model is given comes ONLY from what the player can know: its observation (own role and team as the game tells it, alive or ghost, phase and meeting screen,
 the players it sees now, its tasks) and its `infos` (the chat messages it can read, the display names), plus its own memory of earlier observations. Never the

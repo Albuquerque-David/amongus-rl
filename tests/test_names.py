@@ -1,9 +1,10 @@
 """Display names: presets and validation, the names in `infos`, and the bots talking (and reading) with them."""
 
 import pytest
-from test_botapi import _talkative, meeting_state
+from test_botapi import meeting_state
 
 from amongus_rl import amongus_v1
+from amongus_rl.botapi import make_bot
 from amongus_rl.names import NAME_PRESETS, resolve_names
 
 
@@ -41,11 +42,13 @@ def test_a_bot_talks_with_the_names_the_screen_shows_and_understands_them():
     names = env.reset(seed=0)[1]["player_0"]["names"]
     for p in env._state["players"]:
         p["alive"], p["role"] = True, "crew"
-    env._state["phase"] = "playing"
-    bot = _talkative(env)
+    env._state["players"][0].update(role="impostor", role_type="Impostor")
+    bot = make_bot("player:normal", env.layout, seed=0, index=0)
+    bot.bind(map_size=env.map_size)
     meeting_state(env, "Discussion")
     obs = env._observe("player_0")
-    text = bot.act(obs, {"chat": [{"from": "player_1", "text": "I think Cleo is suspicious"}], "names": names})["chat"]
-    assert bot.memory.accused == {2}                                   # "Cleo" is player_2
-    assert text == "I think Cleo is suspicious"                        # it repeats the opinion with the name, not with `player_2`
+    bot.act(obs, {"chat": [{"from": "player_1", "text": "I think Cleo is suspicious"}], "names": names})
+    assert bot.meeting.accusers == {2: {1}}                            # "Cleo" is player_2
+    said = [bot.act(obs, {"names": names})["chat"] for _ in range(60)]
+    assert "I think Cleo is suspicious" in said                        # an impostor joins the accusation, with the name and not with `player_2`
     env.close()

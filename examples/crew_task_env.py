@@ -19,7 +19,6 @@ import math
 import time
 import zipfile
 from collections import defaultdict
-from functools import partial
 from pathlib import Path
 
 import gymnasium as gym
@@ -28,9 +27,9 @@ import numpy as np
 from amongus_rl import amongus_v1, protocol
 from amongus_rl.actions import ActionSpec
 from amongus_rl.assist import AssistConfig
-from amongus_rl.bots import TaskBot
 from amongus_rl.director import MatchDirector
 from amongus_rl.mapgeo import MapGeometry, Navigator
+from amongus_rl.playerbot import PlayerBot
 
 AGENT = "player_0"
 N_MOVES = 9                # stand still + the 8 directions
@@ -103,7 +102,7 @@ class CrewTaskEnv(gym.Env):
         self.shaping_distance = shaping_distance
         self.mix_normal = mix_normal             # with the curriculum on: this fraction of the episodes uses the normal start anyway (so the agent does not forget it)
         self.task_use_only = task_use_only       # `use` does nothing unless a pending task console is within reach (at the start the player stands next to the emergency button: pressing `use` there calls a meeting)
-        self.unfiltered = False                  # True while the scripted TaskBot plays: the use filter is for the learner, not for the reference
+        self.unfiltered = False                  # True while the scripted PlayerBot plays: the use filter is for the learner, not for the reference
         self.used_radius: float | None = None    # the start distance of the current episode (None = normal start)
         self.diag: dict[str, float] = {}
         self.part_reward = part_reward           # True: every step (console) of a task pays the same as a whole one-console task, 1 + step_reward, and finishing pays nothing extra
@@ -116,9 +115,8 @@ class CrewTaskEnv(gym.Env):
         self.spawn_radius: float | None = None   # curriculum: start within this walking distance of a pending console (None = the game's normal start)
         self.timers: dict[str, float] = defaultdict(float)
         self.counts: dict[str, int] = defaultdict(int)
-        TaskBot.kill_enabled = False   # lab condition: the scripted bots are peaceful
         self.inner = amongus_v1.single_agent_env(
-            agent=AGENT, bot="task", num_players=7, mod_address=("127.0.0.1", port), auto_start=True, map_name="Skeld", max_cycles=max_cycles,
+            agent=AGENT, bot="player", bot_options={"kills": False, "sabotages": False}, num_players=7, mod_address=("127.0.0.1", port), auto_start=True, map_name="Skeld", max_cycles=max_cycles,
             assist=AssistConfig.from_yaml("config/assist_tasks.yaml", "assisted"), mod_config={"time_scale": time_scale, "mute_audio": True, "uncap_frame_rate": True, "disable_game_end": True, "fixed_updates_per_step": ticks,
                         "auto_close_minigames": True},   # a lab aid (off in the mod): closes a minigame the agent opened and does not operate (e.g. the emergency button), so it cannot trap the agent; an assisted task's minigame stays open
             start_settle=settle, skip_countdown=skip_countdown, render_mode=render_mode, ship_view=ship_view)
@@ -352,10 +350,10 @@ class CrewTaskEnv(gym.Env):
         """The simplified pygame monitor of the match (needs `render_mode="rgb_array"`)."""
         return self.inner.render()
 
-    def scripted(self) -> TaskBot:
-        """The scripted TaskBot playing as the agent: the privileged reference (it reads the agent's task list)."""
-        bot = TaskBot(self.inner.env.layout, seed=0)
-        bot.bind(self.geometry, self.inner.env.map_size, partial(self.inner.env.pending_tasks, AGENT))
+    def scripted(self) -> PlayerBot:
+        """The scripted PlayerBot (level `hard`) playing as the agent: the reference. It sees what the agent sees, and knows the map's floor plan."""
+        bot = PlayerBot(self.inner.env.layout, seed=0, skill="hard", index=self.inner.env.possible_agents.index(AGENT))
+        bot.bind(geometry=self.geometry, map_size=self.inner.env.map_size)
         return bot
 
     def close(self) -> None:

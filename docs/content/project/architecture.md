@@ -31,7 +31,7 @@ The game is never modified. The mod changes no rule; rule values (cooldowns, dis
 | `layout` | the observation layout (vector fields, map layers, `ui` slots), shared by env, bots and viz |
 | `assist` | `AssistConfig`: the assistance levels and task durations |
 | `localmap`, `mapgeo` | the `map`, `minimap` and `ship` observations; map geometry, field of view and A* paths |
-| `bots`, `botapi`, `evaluation` | built-in bots, the public bot API, the match runner |
+| `bots`, `botapi`, `playerbot`, `evaluation` | the simple bots, the public bot API, `PlayerBot` (a package: memory, goals, meetings, levels), the match runner |
 | `rewards` | the optional intermediate reward terms (`intermediate_rewards`) and the no-leak rule |
 | `llm` | the optional LLM chat: `LLMChat`, `LLMSpeaker` and the chat wrappers |
 | `metrics`, `recorder` | per-episode metrics and sinks; match recording and replay |

@@ -281,13 +281,11 @@ internal static class FrameGrab
             _tex.Apply(false);
         }
         finally { RenderTexture.active = prev; }
-        var px = _tex.GetPixels32();
+        var data = _tex.GetRawTextureData();
+        var raw = data.AsSpan(); // RGB24 with no padding; copied by rows: reading pixel by pixel crosses into the game each time (0.3 s for 1280x720)
         var rgb = new byte[w * h * 3];
-        for (int y = 0; y < h; y++) // the texture starts at the bottom; the environment's image starts at the top
-        {
-            int src = (h - 1 - y) * w, dst = y * w * 3;
-            for (int x = 0; x < w; x++) { var p = px[src + x]; rgb[dst++] = p.r; rgb[dst++] = p.g; rgb[dst++] = p.b; }
-        }
+        for (int y = 0; y < h; y++) raw.Slice((h - 1 - y) * w * 3, w * 3).CopyTo(rgb.AsSpan(y * w * 3)); // the texture starts at the bottom; the environment's image starts at the top
+        GC.KeepAlive(data);   // a span does not keep the game's array alive: collected halfway through, the copy would read freed memory
         return new
         {
             type = "frame", width = w, height = h, format = "rgb8", cameras = cams.Count, window = new { w = Screen.width, h = Screen.height },
