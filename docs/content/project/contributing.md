@@ -49,7 +49,7 @@ No test runs the real game. A change to the mod's behaviour has to be checked in
 
 ## Continuous integration
 
-`.github/workflows/ci.yml` runs on every push and pull request (and by hand):
+`.github/workflows/ci.yml` runs on pushes to `main` and to [branches named by type](#branches-and-pull-requests), on every pull request, and by hand:
 
 | Job | What it checks |
 |---|---|
@@ -57,6 +57,7 @@ No test runs the real game. A change to the mod's behaviour has to be checked in
 | Training examples (no game) | the PPO example's policy (PPO and RecurrentPPO with the image extractor) trains, saves, loads and acts on a dummy environment: `uv run --extra train pytest tests/test_example_training.py`; the other [examples](../training/examples.md) train a few steps on the fake mod: `uv run --extra train pytest tests/test_algorithm_examples.py` |
 | Tests (Python 3.11 and 3.12) | `uv sync` and `uv run pytest -q` on the fake mod, which includes the generated-reference check |
 | Documentation site | `npm ci` and `npm run build` in `docs/` (fails on any broken link, anchor or image), then serves the built site and checks that every page in the sitemap answers |
+| Open the pull request | only on pushes to those branches, after the jobs above pass: opens a pull request to `main` if the branch has none |
 | Publish the documentation | only on pushes to the default branch, after the jobs above pass: deploys the site to the repository's GitHub Pages |
 
 To publish the site, set the repository's **Settings > Pages > Source** to **GitHub Actions** once. The CI cannot build the mod: it needs the interop assemblies that BepInEx generates from your copy of the game.
@@ -137,6 +138,17 @@ dotnet build mod/AmongUsRL -c Release -p:AmongUsDir="$HOME/.local/share/Steam/st
 - **Keep the mod and `protocol.py` in step**: `PROTOCOL_VERSION`, button, sabotage and vent names, the move vectors, and a description in `protocol.STATE_FIELDS` or `PLAYER_FIELDS` for every new state field. A new query must not let game time pass (stay out of `Ticker.ReleasingOps`); an operation that changes the room or the world must be in it (`tests/test_mod_pause_policy.py`). In the mod, get the HUD with `Acts.Hud()`, never `HudManager.Instance`.
 - **Never commit files from the game or derived from it**: the interop assemblies, the map geometry, recordings or screenshots that show in-game names.
 - **Keep the non-affiliation notice** wherever the project presents itself. See [Responsible use](responsible-use.md).
+
+## Branches and pull requests
+
+Nobody pushes to `main`: every change gets there through a pull request whose checks passed, and the maintainer decides what is merged.
+
+- **With write access**, name the branch `<type>/<short-name>`, with a type from the table below, such as `feat/player-bot` or `fix/closed-doors`. Each push runs the
+  CI, and when every check passes the CI opens the pull request. A branch with another name gets neither until you open its pull request by hand.
+- **Without write access**, fork the repository and open the pull request from your fork. The CI runs on it, after the maintainer's approval if it is your first.
+
+The CI can open pull requests only while **Settings > Actions > General > Allow GitHub Actions to create and approve pull requests** is on. On a pull request that it
+opened, GitHub may ask the maintainer to approve a second run of the same checks.
 
 ## Commit messages
 

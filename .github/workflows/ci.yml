@@ -1,7 +1,10 @@
 name: CI
 
 on:
+  # A push runs the CI on main and on branches named <type>/<name>, with the types of the commit messages (see the contributing page).
   push:
+    branches: [main, "feat/**", "fix/**", "docs/**", "test/**", "refactor/**", "perf/**", "build/**", "ci/**", "chore/**"]
+  # Forks, and branches with another name whose pull request was opened by hand.
   pull_request:
   workflow_dispatch:
 
@@ -91,6 +94,49 @@ jobs:
         uses: actions/upload-pages-artifact@v3
         with:
           path: docs/build
+
+  open-pull-request:
+    name: Open the pull request
+    needs: [lint, test, train-example, docs]
+    if: github.event_name == 'push' && github.ref_type == 'branch' && github.ref_name != github.event.repository.default_branch && !github.event.repository.fork
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    concurrency:
+      group: open-pull-request-${{ github.ref }}
+      cancel-in-progress: false
+    steps:
+      # Needs Settings > Actions > General > "Allow GitHub Actions to create and approve pull requests". It opens the pull request and never merges it.
+      - name: Open a pull request to the default branch, unless there is one
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ github.event.repository.default_branch }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          api="repos/$GITHUB_REPOSITORY"
+          if [ "$(gh api "$api/commits/$GITHUB_SHA/branches-where-head" --jq "any(.[]; .name == env.BRANCH)")" != "true" ]; then
+            echo "$BRANCH has newer commits or is gone: nothing to do for this one."
+            exit 0
+          fi
+          open=$(gh api --method GET "$api/pulls" -f state=open -f base="$BASE" -f head="$GITHUB_REPOSITORY_OWNER:$BRANCH" --jq '.[0].html_url // empty')
+          if [ -n "$open" ]; then
+            echo "Already open: $open"
+            exit 0
+          fi
+          ahead=$(gh api "$api/compare/$BASE...$GITHUB_SHA" --jq .ahead_by)
+          if [ "$ahead" -eq 0 ]; then
+            echo "$BRANCH has nothing that $BASE does not have."
+            exit 0
+          fi
+          if [ "$ahead" -eq 1 ]; then
+            title=$(gh api "$api/commits/$GITHUB_SHA" --jq '.commit.message | split("\n")[0]')
+          else
+            name=${BRANCH#*/}
+            title="${BRANCH%%/*}: ${name//[-_]/ }"   # feat/player-bot -> feat: player bot
+          fi
+          gh api "$api/pulls" -f base="$BASE" -f head="$BRANCH" -f title="$title" \
+            -f body="Opened by the CI after every check passed on \`$BRANCH\`. Merging is up to the maintainer." --jq .html_url
 
   deploy-docs:
     name: Publish the documentation (GitHub Pages)
