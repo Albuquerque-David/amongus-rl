@@ -9,7 +9,7 @@ Row 0 of the image = north (larger y); column 0 = west. Layers: `layout.MAP_LAYE
 from __future__ import annotations
 
 import math
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 
 import numpy as np
 
@@ -17,6 +17,25 @@ from .layout import DEFAULT_MAP_VIEW, MAP_LAYERS, MINIMAP_LAYERS, MINIMAP_SIDE, 
 from .mapgeo import MapGeometry
 
 Point = tuple[float, float]
+
+
+Box = tuple[float, float, float, float]   # (x0, y0, x1, y1): the light blocker of a closed door
+
+
+def _crosses(a: Point, b: Point, box: Box) -> bool:
+    """The segment a-b goes through the axis-aligned box `(x0, y0, x1, y1)`."""
+    lo, hi = 0.0, 1.0
+    for p, q, low, high in ((a[0], b[0], box[0], box[2]), (a[1], b[1], box[1], box[3])):
+        d = q - p
+        if abs(d) < 1e-9:
+            if not low <= p <= high:
+                return False
+            continue
+        t0, t1 = sorted(((low - p) / d, (high - p) / d))
+        lo, hi = max(lo, t0), min(hi, t1)
+        if lo > hi:
+            return False
+    return True
 
 
 class LocalMap:
@@ -36,6 +55,7 @@ class LocalMap:
         angles = np.linspace(0.0, 2.0 * math.pi, int(n_rays), endpoint=False)
         steps = np.arange(0.05, self.radius + 1e-9, 0.05)
         self._steps = steps
+        self._cos, self._sin = np.cos(angles), np.sin(angles)
         self._dx = (np.cos(angles)[:, None] * steps[None, :]).astype(np.float32)
         self._dy = (np.sin(angles)[:, None] * steps[None, :]).astype(np.float32)
         self._walk_cache: dict[tuple[int, int], np.ndarray] = {}   # `_walkable` depends only on the window's grid origin, and a player moves a cell at a time
@@ -46,11 +66,12 @@ class LocalMap:
         return (len(MAP_LAYERS), self.size, self.size)
 
     # ---- field of view ---------------------------------------------------------------------------------------------------------------
-    def sees(self, a: Point, b: Point, radius: float | None = None) -> bool:
-        """`b` is in the field of view of whoever is at `a`: within the light radius (the game's, `light_radius`) and with no shadow (the game's `Shadow` layer) in between."""
+    def sees(self, a: Point, b: Point, radius: float | None = None, doors: Sequence[Box] = ()) -> bool:
+        """`b` is in the field of view of whoever is at `a`: within the light radius (the game's, `light_radius`), with no shadow (the game's `Shadow` layer) and no closed door (`doors`: their light
+        blockers) in between."""
         if math.dist(a, b) > (self.radius if radius is None else min(radius, self.radius)):
             return False
-        return self.geo.light_clear(a, b)
+        return self.geo.light_clear(a, b) and not any(_crosses(a, b, box) for box in doors)
 
     # ---- layers ------------------------------------------------------------------------------------------------------------------------
     def _origin(self, pos: Point) -> tuple[int, int, float, float]:
@@ -88,7 +109,7 @@ class LocalMap:
         coarse = win.reshape(self.size, self.k, self.size, self.k).mean(axis=(1, 3))
         return np.flipud(coarse)
 
-    def _visible(self, pos: Point, js: int, is_: int, walls: bool, radius: float | None = None) -> np.ndarray:
+    def _visible(self, pos: Point, js: int, is_: int, walls: bool, radius: float | None = None, doors: Sequence[Box] = ()) -> np.ndarray:
         """Field-of-view cells: the disc of radius `radius` (the game's light radius), cut by shadows (rays from the player, stopping at the first collider of the `Shadow` layer).
 
         Only the ray samples inside the light radius are computed (a crewmate's radius is smaller than the maximum the rays are built for): a sample's visibility only depends on the samples
@@ -116,6 +137,9 @@ class LocalMap:
             keep = np.empty_like(blocked)
             keep[:, 0] = True
             keep[:, 1:] = ~blocked[:, :-1]   # the first wall is still seen; what comes after is not
+        for box in doors:
+            behind = self._steps[None, :m] > self._ray_entry(pos, box)[:, None] + self.geo.res   # the door itself is still seen, like the first wall
+            keep = ~behind if keep is None else keep & ~behind
         cj = np.floor((jj - js) / self.k).astype(np.int64)
         ci = np.floor((ii - is_) / self.k).astype(np.int64)
         ok = (cj >= 0) & (cj < self.size) & (ci >= 0) & (ci < self.size)
@@ -125,6 +149,15 @@ class LocalMap:
         out[cj[ok], ci[ok]] = 1.0
         self._mark_own_cell(out, pos, js, is_)
         return np.flipud(out)
+
+    def _ray_entry(self, pos: Point, box: Box) -> np.ndarray:
+        """How far along each ray from `pos` the box starts (inf = the ray misses it). Exact, because a closed door can be thinner than the distance between two ray samples."""
+        near, far = np.zeros(len(self._cos)), np.full(len(self._cos), np.inf)
+        for d, p, low, high in ((self._cos, pos[0], box[0], box[2]), (self._sin, pos[1], box[1], box[3])):
+            safe = np.where(np.abs(d) < 1e-9, 1e-9, d)
+            t0, t1 = (low - p) / safe, (high - p) / safe
+            near, far = np.maximum(near, np.minimum(t0, t1)), np.minimum(far, np.maximum(t0, t1))
+        return np.where(near <= far, near, np.inf)
 
     def _mark_own_cell(self, out: np.ndarray, pos: Point, js: int, is_: int) -> None:
         """Sets the player's own cell in `out` (south row first, before the flip): it is always visible."""
@@ -144,9 +177,9 @@ class LocalMap:
         inside = ((xs >= gb[0]) & (xs <= gb[2]))[None, :] & ((ys >= gb[1]) & (ys <= gb[3]))[:, None]
         return np.flipud(inside.astype(np.float32).reshape(self.size, self.k, self.size, self.k).mean(axis=(1, 3)))
 
-    def render(self, pos: Point, others: Iterable[Point] = (), bodies: Iterable[Point] = (), tasks: Iterable[Point] = (), ghost: bool = False, radius: float | None = None, vents: Iterable[Point] | None = None) -> np.ndarray:
+    def render(self, pos: Point, others: Iterable[Point] = (), bodies: Iterable[Point] = (), tasks: Iterable[Point] = (), ghost: bool = False, radius: float | None = None, vents: Iterable[Point] | None = None, doors: Sequence[Box] = ()) -> np.ndarray:
         """Layers `(len(MAP_LAYERS), size, size)` float32 in [0, 1], centred on `pos`. `others` and `bodies` already come filtered by the field of view.
-        `vents`: the vents to draw (default: all of the geometry's; see `env._vents_for`). `ghost`: the ghost has unlimited vision (sees the whole map, no radius or walls) and walks the whole map rectangle (crosses walls and furniture)."""
+        `vents`: the vents to draw (default: all of the geometry's; see `env._vents_for`). `doors`: the light blockers of the closed doors. `ghost`: the ghost has unlimited vision (sees the whole map, no radius or walls) and walks the whole map rectangle (crosses walls and furniture)."""
         js, is_, xw, ys = self._origin(pos)
         out = np.zeros(self.shape, np.float32)
         if ghost:
@@ -154,7 +187,7 @@ class LocalMap:
             out[1] = (out[0] > 0).astype(np.float32)
         else:
             out[0] = self._walkable(js, is_)
-            out[1] = self._visible(pos, js, is_, walls=True, radius=radius)
+            out[1] = self._visible(pos, js, is_, walls=True, radius=radius, doors=doors)
         for layer, points in ((2, others), (3, bodies), (4, tasks), (5, self.vents if vents is None else vents)):
             for p in points:
                 c = self._to_cell(p, xw, ys)

@@ -13,7 +13,7 @@ An agent observes only what a person in that player's seat could see on the scre
 | the floor plan, and the vents within its field of view (impostors and the Engineer know all of them) | anyone, or any body, outside its field of view |
 | the players and bodies in its field of view now | where the hidden players are, or who has died before a meeting shows it (except what a Scientist's open vitals show, as in the game) |
 | what the meeting screen shows (who voted, the votes, who was ejected) | another player's tasks or task progress |
-| the sabotage alert, its countdown and the closed doors | who sent a Spirit Guide message |
+| the sabotage alert and its countdown, and the closed doors in its field of view (impostors know all of them, and the sabotage cooldown) | who sent a Spirit Guide message |
 | the chat, and the Spirit Guide messages addressed to it | what another player sees on their screen (`ui`, `pixels`, `minimap` are its own) |
 
 The full state with every player is `env.state()`, for centralised training only (see [Environment overview](overview.md#full-state)).
@@ -30,7 +30,7 @@ Every value is a NumPy array; `env.observation_space(agent)` is the matching `gy
 | `ship` | `(3, 64, 64)` | only with `ship_view` (off by default) | the whole ship, always on, with the consoles of your pending tasks |
 | `tasks` | `(16, 144)` | always | your task list, as in the HUD |
 | `meeting` | `(103,)` = `12 + 5N + N(N + 1)` | always | the meeting screen: state, votes, who was ejected |
-| `sabotage` | `(26,)` | always | the sabotage alert, countdown, cooldown and closed doors |
+| `sabotage` | `(26,)` | always | the sabotage alert and countdown, the closed doors you know of, and (impostors) the cooldown |
 | `spirit` | `(3, 3, 56)` | always | the Spirit Guide messages you see |
 | `ui` | `(32, 5)` | always | the clickable elements of your open interface |
 | `vitals` | `(N, 3)` | only with `extra_obs` (off by default) | what your own vitals show while they are open (the Scientist) |
@@ -50,6 +50,8 @@ Whether you see another player or a body (the `visible` flag of `obs`, and the `
   - What blocks light is the game's `Shadow` layer, taken from the [map geometry](map-and-navigation.md#map-geometry). On the Skeld this test agrees with the
     game's own line-of-sight test on about 98.8% of the pairs and never sees through what the game blocks.
   - With `map` on, `vision_radius` (default 8) also caps the radius: raise it if your room's vision options give a larger light radius.
+  - A closed door blocks light too, with the collider the game turns on for it: nobody and nothing behind it is seen, and the `visible` layer of `map` stops there. The door
+    itself is seen.
   - With `map_view=False` there is no geometry: only the radius counts, and walls do not hide anyone.
 - **In a meeting:** everyone is at the table, so every player is visible.
 - **Ghost:** unlimited vision: every player and every body, at any distance and through walls.
@@ -86,8 +88,10 @@ The first 35 entries:
 | `spirit_recent_0` to `_2` | how fresh each visible Spirit Guide message is (see [Spirit Guide messages](#spirit-guide-messages)) |
 | `cd_kill`, `cd_ability`, `cd_ability2`, `cd_sabotage` | remaining fraction of each cooldown, 0 = ready |
 
-Cooldowns and sabotage countdowns are fractions of the largest value seen in the episode, because the game does not report the full duration: the first value
-you see reads 1 and then falls to 0. For the local player the seconds are the number the HUD button shows; for dummy players, the game's own timers.
+Each cooldown is a fraction of its full duration in the room's options (`KillCooldown`, the role's cooldown, the sabotage system's own delay), so the same value always
+means the same number of seconds. A match starts with 10 s of kill cooldown, for example, which reads 0.4 in a room with a 25 s cooldown. `cd_ability` also counts down a running
+effect (shapeshifted, invisible, tracking, in a vent), so its scale is the longer of the role's cooldown and duration. When the game does not report the full duration
+(`cd_ability2`), the scale is the largest value seen in the episode. For the local player the seconds are the number the HUD button shows; for dummy players, the game's own timers.
 
 ### Other players
 
@@ -184,8 +188,12 @@ Every task, with how it is done: [Tasks](../reference/tasks.md).
 
 - which sabotage is active, one-hot: `lights`, `comms`, `reactor`, `oxygen`, `heli`, `seismic`, `mushroom`, plus `active`;
 - `countdown`: the time left, for the sabotages that have one;
-- `cooldown`: the sabotage system's cooldown;
-- `door_0` to `door_15`: the doors closed now, one slot per door room of the current map.
+- `cooldown`: the sabotage system's cooldown, for impostors only: a crewmate always gets 0, since the game shows it on the sabotage button;
+- `door_0` to `door_15`: the closed doors you know of, one slot per door room of the current map. An impostor knows them all. A living crewmate knows only the ones in its
+  field of view (the same test as for players), and none during a meeting; a ghost sees the whole ship.
+
+**Communications sabotaged.** As on the game's screen, a crewmate (alive or a ghost) loses its task list: `tasks` keeps only the line of the repair. An impostor keeps its list. The task
+icons disappear for everyone: the task layer of `map` and `ship` shows only the repair's console, and `minimap` shows no icon.
 
 ## Spirit Guide messages
 

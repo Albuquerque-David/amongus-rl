@@ -88,7 +88,7 @@ the default `map_view=(32, 0.5)` it is 32 x 32 cells of 0.5 units: a 16 x 16-uni
 | `tasks` | the consoles of your own pending tasks | the same |
 | `vents` | every vent for impostors and the Engineer; for a crewmate only the vents in its field of view | every vent |
 
-- `visible` casts 128 rays from the player, sampled every 0.05 units up to the light radius; a ray stops after the first `shadow` cell (that cell is seen, what
+- `visible` casts 128 rays from the player, sampled every 0.05 units up to the light radius; a ray stops at a closed door or after the first `shadow` cell (that cell is seen, what
   lies behind it is not). Your own cell is always visible.
 - `tasks` marks the consoles the game associates with each of your pending tasks now. It is re-read when any player completes a task, otherwise every 12
   steps, so the next console of a multi-step task can appear about 2 seconds of game time late.
@@ -206,5 +206,5 @@ How it plans:
   often fails, because consoles sit inside furniture: use `path_to_console`.
 - `Navigator` replans when you drift more than 0.6 units off the path or barely move for 14 steps, waits 12 steps before retrying a failed plan, slides along
   wall corners and tries other directions when stuck, as a person would.
-- Not modelled: doors closed by a sabotage (the grid has them open) and vents as shortcuts. Ghosts need no path: they fly straight over walls inside
+- Not modelled in the paths: doors closed by a sabotage (the grid has them open; vision does take them into account) and vents as shortcuts. Ghosts need no path: they fly straight over walls inside
   `ghost_bounds`.

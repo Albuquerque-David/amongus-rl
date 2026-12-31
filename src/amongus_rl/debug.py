@@ -30,7 +30,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from . import protocol
-from .layout import PHASES, task_row_type
+from .layout import PHASES, SABOTAGE_FIELDS, task_row_type
 from .rewards import ALWAYS_DEFERRED, WIN_REASONS, ejects_confirmed, exiled_id, new_results, sabotage_on, taskbar_always
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -50,8 +50,11 @@ CHECKS = {
     "obs.slot": "a visible player's relative position, life and team equal the state's",
     "obs.leak.hidden": "a player out of view carries no position or life",
     "obs.leak.range": "nobody is visible farther than the viewer's light radius (alive, not in a meeting)",
+    "obs.leak.door": "nobody is visible through a closed door (alive, not in a meeting; only with the `map` observation on)",
     "obs.leak.teammate": "a crewmate is never told who the impostors are",
     "obs.leak.undrawn": "a living player is never shown someone the game does not draw for them",
+    "obs.leak.sabotage": "a crewmate is not told the sabotage cooldown, nor of a closed door it does not see (farther than its light radius, or during a meeting)",
+    "obs.leak.comms": "with communications sabotaged a crewmate's task list shows only the repair",
     "obs.mask": "the action mask is consistent (dead cannot kill or report; no kill outside the match; the no-op of each part is valid)",
     "obs.tasks": "the task list has the player's tasks (the repair of an active sabotage is one more line and is not counted) and as many done as the state counts",
     "state.tick": "the tick never goes backwards",
@@ -74,6 +77,16 @@ CHECKS = {
     "reward.deferred.early": "a term the player cannot know yet is never paid before the episode's last step (no-leak rule)",
     "reward.deferred.release": "held terms are paid only on the episode's last step, all of them, exactly once",
 }
+
+
+def _through(a: list[float], b: list[float], box: list[float]) -> bool:
+    """The segment a-b crosses the diagonal of `box`: a closed door's light blocker is a line. Written apart from the environment's own test (`localmap`), so that one checks the other."""
+    def side(p, q, r):
+        return (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])
+
+    c, d = box[:2], box[2:]
+    return side(a, b, c) * side(a, b, d) < 0 and side(c, d, a) * side(c, d, b) < 0
+
 
 
 class DebugViolation(AssertionError):
@@ -133,8 +146,14 @@ class Validator:
             self._check_space(issues, a, o)
             self._check_own_fields(issues, a, o, me, state)
             self._check_slots(issues, a, o, me, state)
+            self._check_sabotage(issues, a, o, me, state)
             self._check_mask(issues, a, o, me, state)
             self._check_task_list(issues, a, o, me)
+            info = state.get("sabotage_info") or {}
+            if info.get("active") and info.get("kind") == "comms" and me["role"] != "impostor":
+                shown = [task_row_type(r) for r in o["tasks"] if r[0] > 0.5 and task_row_type(r) not in protocol.SABOTAGE_TASK_TYPES]
+                if shown:
+                    self._flag(issues, "obs.leak.comms", f"{a} is a crewmate and still gets its tasks with communications sabotaged: {shown}")
         return out
 
     def _check_space(self, issues: list[str], a: str, o: dict[str, np.ndarray]) -> None:
@@ -177,6 +196,7 @@ class Validator:
         is_imp = me["role"] == "impostor"
         others = [p for p in state["players"] if p["id"] != a]
         r_light = env._light_radius(me)
+        doors = [d for d in (state.get("sabotage_info") or {}).get("doors") or [] if d.get("shadow")]
         for row, p in zip(lay.slots(o["obs"]), others):
             vis, rx, ry, alive, team, _spoke = (float(v) for v in row)
             dx, dy = p["pos"][0] - me["pos"][0], p["pos"][1] - me["pos"][1]
@@ -185,6 +205,8 @@ class Validator:
                     self._flag(issues, "obs.slot", f"{a} sees {p['id']}: obs rel ({rx * rs:.3f}, {ry * rs:.3f}) alive {alive} team {team} vs state rel ({dx:.3f}, {dy:.3f}) alive {p['alive']} role {p['role']}")
                 if me["alive"] and state["phase"] != "meeting" and math.hypot(dx, dy) > r_light + 0.05:
                     self._flag(issues, "obs.leak.range", f"{a} sees {p['id']} at {math.hypot(dx, dy):.2f} but its light radius is {r_light:.2f}")
+                if me["alive"] and state["phase"] != "meeting" and env._localmap is not None and any(_through(me["pos"], p["pos"], d["shadow"]) for d in doors):
+                    self._flag(issues, "obs.leak.door", f"{a} sees {p['id']} through a closed door")
                 if me["alive"] and state["phase"] != "meeting" and (not p["alive"] or p.get("in_vent") or p.get("invisible")):
                     why = "a ghost" if not p["alive"] else "inside a vent" if p.get("in_vent") else "invisible"
                     self._flag(issues, "obs.leak.undrawn", f"{a} is alive and is shown {p['id']}, which the game does not draw for it ({why})")
@@ -192,6 +214,22 @@ class Validator:
                 self._flag(issues, "obs.leak.hidden", f"{a}: {p['id']} is out of view but the slot says rel ({rx:.3f}, {ry:.3f}) alive {alive}")
             if not is_imp and team != 0.0:
                 self._flag(issues, "obs.leak.teammate", f"{a} is a crewmate and is told {p['id']} is a teammate")
+
+    def _check_sabotage(self, issues: list[str], a: str, o: dict[str, np.ndarray], me: dict[str, Any], state: dict[str, Any]) -> None:
+        """What a crewmate is told about sabotage: the alert, but neither the system's cooldown nor a closed door out of its sight."""
+        if me["role"] == "impostor":
+            return
+        v = dict(zip(SABOTAGE_FIELDS, o["sabotage"]))
+        if v["cooldown"] != 0.0:
+            self._flag(issues, "obs.leak.sabotage", f"{a} is a crewmate and is told the sabotage cooldown ({v['cooldown']:.2f})")
+        told = {k for k in range(protocol.N_DOORS) if v[f"door_{k}"] > 0.5}
+        if not told:
+            return
+        reach = math.inf if not me["alive"] else self.env._light_radius(me) + 0.05
+        doors = (state.get("sabotage_info") or {}).get("doors", []) if state["phase"] != "meeting" else []
+        near = {int(d["slot"]) for d in doors if math.hypot(d["pos"][0] - me["pos"][0], d["pos"][1] - me["pos"][1]) <= reach}
+        if told - near:
+            self._flag(issues, "obs.leak.sabotage", f"{a} is a crewmate and is told of closed doors it cannot see: slots {sorted(told - near)}")
 
     def _check_mask(self, issues: list[str], a: str, o: dict[str, np.ndarray], me: dict[str, Any], state: dict[str, Any]) -> None:
         """The action mask: the dead cannot kill or report, no kill outside the match, and the no-op of every part is valid."""

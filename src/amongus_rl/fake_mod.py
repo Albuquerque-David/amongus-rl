@@ -271,7 +271,7 @@ class ToyGame:
             "bodies": len(self.bodies),
             "body_positions": [list(b) for b in self.bodies],
             "sabotage": sab["name"] if sab else None,
-            "sabotage_info": {"active": bool(sab), "kind": sab["name"] if sab and sab["name"] in protocol.SABOTAGE_SYSTEMS else None, "countdown": -1.0, "timer": 0.0, "doors_closed": [],
+            "sabotage_info": {"active": bool(sab), "kind": sab["name"] if sab and sab["name"] in protocol.SABOTAGE_SYSTEMS else None, "countdown": -1.0, "timer": 0.0, "timer_full": 0.0, "doors_closed": [], "doors": [],
                               "by": sab["by"] if sab else -1},
             "kills": [dict(k) for k in getattr(self, "kills", [])],
             "failed_kills": [dict(k) for k in getattr(self, "failed_kills", [])],
@@ -353,6 +353,7 @@ class ToyGame:
     def _public(self, p: dict[str, Any]) -> dict[str, Any]:
         """Player `p` as the state sends it: its mask (`can`), cooldowns, open map and visible Spirit Guide messages, without the toy's internal fields."""
         out = dict(p, pos=list(p["pos"]), can=self._can(p), cooldowns={"kill": 0.0, "ability": p["cooldown"] / 6.0, "ability2": 0.0, "sabotage": 0.0},
+                   cooldown_full={"kill": 0.0, "ability": ABILITY_COOLDOWN / 6.0, "ability2": 0.0, "sabotage": 0.0},
                    invisible=bool(p["vanished"]))
         until, ga = getattr(self, "protected", {}).get(p["id"], (-1, -1))
         out["protected_by_guardian"] = self.tick < until
@@ -630,7 +631,7 @@ class _Handler(socketserver.StreamRequestHandler):
                         "protocol": protocol.PROTOCOL_VERSION,
                         "game_version": "toy",
                         "mod_version": "fake",
-                        "features": ["body_positions", "spirit_msg", "frame", "light_radius", "meeting", "sabotage_info", "cooldowns", "reward_facts", "judge_overruled", "role_facts"],
+                        "features": ["body_positions", "spirit_msg", "frame", "light_radius", "meeting", "sabotage_info", "cooldowns", "reward_facts", "judge_overruled", "role_facts", "closed_doors", "cooldown_full"],
                         "map_size": MAP_SIZE,
                     }
                     if self.server.graphics is not None:

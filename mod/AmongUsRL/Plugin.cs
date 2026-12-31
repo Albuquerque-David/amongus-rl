@@ -715,7 +715,7 @@ internal static class Ticker
                     protocol = Plugin.ProtocolVersion,
                     game_version = Application.version,
                     mod_version = Plugin.Version,
-                    features = new[] { "body_positions", "spirit_msg", "frame", "light_radius", "dummy_actions", "meeting", "sabotage_info", "cooldowns", "reward_facts", "judge_overruled", "role_facts" }, // what the environment's observation asks of the mod (env.py checks it)
+                    features = new[] { "body_positions", "spirit_msg", "frame", "light_radius", "dummy_actions", "meeting", "sabotage_info", "cooldowns", "reward_facts", "judge_overruled", "role_facts", "closed_doors", "cooldown_full" }, // what the environment's observation asks of the mod (env.py checks it)
                     map_size = 20.0, // provisional (the hello has no map yet): the environment measures the real size with the map_geometry operation (map bounds)
                     step_game_seconds = Rt.FixedUpdates * Time.fixedDeltaTime,
                     fixed_delta_time = Time.fixedDeltaTime,
@@ -1347,6 +1347,7 @@ internal static class Ticker
                 tasks_total = total,
                 in_vent = Try(() => pc.inVent),
                 cooldowns = Cooldowns.For(pc), // seconds left until kill, ability, ability 2 and sabotage
+                cooldown_full = Cooldowns.Full(pc), // the full duration of each one (room options; 0 = unknown)
                 light_radius = Try(() => ShipStatus.Instance.CalculateLightRadius(pc.Data)), // the player's vision radius, computed by the game (role, lights, room options)
                 tracking = Try(() => pc.isTrackingPlayer),
                 visible = Try(() => pc.Visible),

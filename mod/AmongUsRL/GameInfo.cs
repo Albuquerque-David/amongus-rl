@@ -126,21 +126,40 @@ internal static class SabotageInfo
         return kind;
     }
 
+    /// <summary>The closed door's light blocker (`PlainDoor.shadowCollider`) as [min x, min y, max x, max y]; null when the door has none or it is off.</summary>
+    private static float[]? ShadowBox(OpenableDoor door)
+    {
+        var c = Try(() => door.TryCast<PlainDoor>()?.shadowCollider);
+        if (c == null || !Try(() => c.enabled)) return null;
+        var b = c.bounds;
+        return new[] { b.min.x, b.min.y, b.max.x, b.max.y };
+    }
+
     internal static object? Info()
     {
         var ship = ShipStatus.Instance;
         if (ship == null || ship.Systems == null) return null;
         string? kind = Active(out float countdown);
         var doors = new List<int>();
+        var closed = new List<object>();
         try
         {
             var rooms = Acts.DoorRooms();
-            foreach (var d in ship.AllDoors) if (!d.IsOpen) { int slot = rooms.IndexOf(d.Room); if (slot >= 0 && !doors.Contains(slot)) doors.Add(slot); }
+            foreach (var d in ship.AllDoors)
+            {
+                if (d.IsOpen) continue;
+                int slot = rooms.IndexOf(d.Room);
+                if (slot < 0) continue;
+                if (!doors.Contains(slot)) doors.Add(slot);
+                var at = d.transform.position;
+                // Where each closed door is (the environment tells a crewmate only about the ones it sees) and the box of the collider the game turns on to block the light.
+                closed.Add(new { slot, pos = new[] { at.x, at.y }, shadow = ShadowBox(d) });
+            }
         }
         catch { }
         return new
         {
-            active = kind != null, kind, countdown, timer = DummyActs.SabotageTimerValue(), doors_closed = doors,
+            active = kind != null, kind, countdown, timer = DummyActs.SabotageTimerValue(), timer_full = Cooldowns.SabotageFull(), doors_closed = doors, doors = closed,
             by = RewardFacts.SabotageBy(kind != null), // who started it (hidden information: rewards and debug only, never the observation)
         };
     }
@@ -161,6 +180,30 @@ internal static class Cooldowns
             return float.TryParse(txt, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : 0f;
         }
         catch { return 0f; }
+    }
+
+    // The game's own room options (seconds); 0 when it cannot be read (the environment then falls back to the largest value it has seen: no invented constant).
+    private static float Option(FloatOptionNames name) => Math.Max(0f, Try(() => GameOptionsManager.Instance.CurrentGameOptions.GetFloat(name)));
+
+    /// <summary>Full duration of the sabotage system's cooldown, from the game's own field.</summary>
+    internal static float SabotageFull() => Math.Max(0f, Try(() => SabotageSystemType.SpecialSabDelay));
+
+    /// <summary>Full duration (seconds) of each cooldown of `For`, from the room's options, so the environment can show a fraction on a fixed scale. The ability button also counts down a running
+    /// effect (shapeshifted, invisible, tracking, in a vent), so its scale is the longer of the role's cooldown and duration. `ability2` has no option we know of: 0.</summary>
+    internal static object Full(PlayerControl pc)
+    {
+        float ability = Try(() => pc.Data.RoleType) switch
+        {
+            RoleTypes.Shapeshifter => Math.Max(Option(FloatOptionNames.ShapeshifterCooldown), Option(FloatOptionNames.ShapeshifterDuration)),
+            RoleTypes.Phantom => Math.Max(Option(FloatOptionNames.PhantomCooldown), Option(FloatOptionNames.PhantomDuration)),
+            RoleTypes.Tracker => Math.Max(Option(FloatOptionNames.TrackerCooldown), Option(FloatOptionNames.TrackerDuration)),
+            RoleTypes.Engineer => Math.Max(Option(FloatOptionNames.EngineerCooldown), Option(FloatOptionNames.EngineerInVentMaxTime)),
+            RoleTypes.Scientist => Math.Max(Option(FloatOptionNames.ScientistCooldown), Option(FloatOptionNames.ScientistBatteryCharge)),
+            RoleTypes.GuardianAngel => Option(FloatOptionNames.GuardianAngelCooldown),
+            RoleTypes.SpiritGuide => Option(FloatOptionNames.SpiritGuideCooldownSeconds),
+            _ => 0f,
+        };
+        return new { kill = Option(FloatOptionNames.KillCooldown), ability, ability2 = 0f, sabotage = SabotageFull() };
     }
 
     internal static object For(PlayerControl pc)

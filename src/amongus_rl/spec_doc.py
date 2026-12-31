@@ -56,7 +56,7 @@ for _i in range(SPIRIT_MESSAGES):
     SELF_DESC[f"spirit_recent_{_i}"] = (f"how recent the Spirit Guide message {_i} you see is (0 = the newest): 1 = just appeared, falls to 0 when it vanishes (0 = none); the images are in `spirit`")
 
 for _k, _d in zip(COOLDOWN_FIELDS, ("kill", "ability", "ability 2", "sabotage")):
-    SELF_DESC[_k] = f"remaining fraction of the {_d} cooldown (0 = ready), normalized by the largest value seen in the episode; for the local player it is the HUD button's number"
+    SELF_DESC[_k] = f"remaining fraction of the {_d} cooldown (0 = ready), of its full duration in the room's options (the largest value seen in the episode when the game does not report it); for the local player it is the HUD button's number"
 
 MEETING_SCALAR_DESC = {
     "active": "a meeting is in progress", "discussion": "state: discussion", "voting": "state: voting (the who-voted sticker is public)", "results": "state: results (vote count on screen)",
@@ -68,7 +68,7 @@ MEETING_PLAYER_DESC = {"dead": "the player is dead", "voted": "already voted in 
                        "ejected": "was ejected"}
 TASK_DESC = {"present": "there is a task in this place of the list", "done": "completed", "progress": "current step / the task's steps", "type_*": "task type, one-hot: one column per entry of `protocol.TASK_TYPES` (`type_FixWiring`...)",
              "room_*": "room, one-hot: one column per entry of `protocol.ROOM_TYPES` (`room_Electrical`...)"}
-SABOTAGE_DESC_FIELDS = {"active": "a sabotage is active", "countdown": "countdown remaining (reactor, oxygen, helicopter), fraction of the largest value seen", "cooldown": "sabotage system cooldown remaining, fraction"}
+SABOTAGE_DESC_FIELDS = {"active": "a sabotage is active", "countdown": "countdown remaining (reactor, oxygen, helicopter), fraction of the largest value seen", "cooldown": "sabotage system cooldown remaining, fraction of its full duration; impostors only (0 for a crewmate)"}
 
 SLOT_DESC = {
     "visible": "1 if the other player is in the field of view (the game's light radius and shadows for the living; ghosts and meetings: everyone)",
@@ -184,7 +184,7 @@ def _observation_section(env: AmongUsParallelEnv, lay: Layout) -> list[str]:
             "ui": "clickable elements of the open interface (only the local player has a screen; the others get zeros)",
             "action_mask": "mask of the actions valid now (one part per action field, section 3)",
             "meeting": (f"meeting in progress or the last one's result: vector of {lay.meeting_size} entries (section 1.4); the who-voted-for-whom matrix only exists with non-anonymous votes"),
-            "sabotage": f"active sabotage (which, countdown, cooldown) and closed doors: vector of {len(SABOTAGE_FIELDS)} entries (section 1.5)",
+            "sabotage": f"active sabotage (which, countdown, cooldown) and the closed doors the player knows of: vector of {len(SABOTAGE_FIELDS)} entries (section 1.5)",
             "tasks": f"the player's own task list as in the HUD: {MAX_TASKS} x {len(TASK_FIELDS)} (section 1.6)",
             "spirit": (f"Spirit Guide messages you see now: {SPIRIT_MESSAGES} messages (0 = the newest) x {SPIRIT_IMAGES_PER_MESSAGE} images (ordered) x {SPIRIT_POOL} images of the "
                        "game, one-hot; all zero = none. No sender"),
@@ -244,10 +244,10 @@ def _observation_section(env: AmongUsParallelEnv, lay: Layout) -> list[str]:
     o.append(f"\nVote matrix: index `{len(MEETING_SCALARS) + n * len(MEETING_PLAYER_FIELDS)} + {n + 1}*voter + target` (target `{n}` = skipped).\n")
 
     o.append(f"\n### 1.5 `sabotage` : vector of {len(SABOTAGE_FIELDS)} entries\n")
-    o.append("Which sabotage is active (one-hot, the on-screen alert), the countdown and the system cooldown (fractions of the largest value seen in the episode) and the closed doors, per `door_N` slot (each slot's room comes in `state.sabotage_doors`).\n")
+    o.append("Which sabotage is active (one-hot, the on-screen alert), its countdown (fraction of the largest value seen in the episode), the system cooldown (impostors only) and the closed doors the player knows of, per `door_N` slot: an impostor knows them all, a crewmate only those in its field of view (each slot's room comes in `state.sabotage_doors`).\n")
     rows = []
     for i, k in enumerate(SABOTAGE_FIELDS):
-        d = SABOTAGE_DESC_FIELDS.get(k) or (f"the active sabotage is `{k[5:]}`" if k.startswith("kind_") else f"the door of slot `{k}` is closed")
+        d = SABOTAGE_DESC_FIELDS.get(k) or (f"the active sabotage is `{k[5:]}`" if k.startswith("kind_") else f"a door of slot `{k}` is closed, as far as the player knows")
         rows.append([str(i), f"`{k}`", d])
     o.append(_table(rows, ["Index", "Field", "What it is"]))
 

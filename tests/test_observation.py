@@ -518,16 +518,110 @@ def test_sabotage_observation_kind_countdown_cooldown_and_doors():
     env = make(num_players=4)
     env.reset(seed=0)
     assert not env._observe("player_0")["sabotage"].any()
-    env._state["sabotage_info"] = {"active": True, "kind": "reactor", "countdown": 30.0, "timer": 0.0, "doors_closed": [0, 3]}
-    v = env._observe("player_0")["sabotage"]
+    imp = next(p["id"] for p in env._state["players"] if p["role"] == "impostor")
+    env._state["sabotage_info"] = {"active": True, "kind": "reactor", "countdown": 30.0, "timer": 0.0, "doors_closed": [0, 3], "doors": []}
+    v = env._observe(imp)["sabotage"]
     assert v[idx["kind_reactor"]] == 1 and v[idx["active"]] == 1 and v[idx["countdown"]] == 1.0 and v[idx["door_0"]] == 1 and v[idx["door_3"]] == 1 and v[idx["door_1"]] == 0
     env._state["sabotage_info"]["countdown"] = 15.0
-    assert env._observe("player_0")["sabotage"][idx["countdown"]] == 0.5          # fraction of the largest value seen (30)
+    assert all(env._observe(a)["sabotage"][idx["countdown"]] == 0.5 for a in env.agents)          # fraction of the largest value seen (30); everyone gets the alert
     env._state["sabotage_info"] = {"active": False, "kind": None, "countdown": -1.0, "timer": 20.0, "doors_closed": []}
-    env._observe("player_0")
+    env._observe(imp)
     env._state["sabotage_info"]["timer"] = 10.0
-    v = env._observe("player_0")["sabotage"]
+    v = env._observe(imp)["sabotage"]
     assert v[idx["active"]] == 0 and v[idx["cooldown"]] == 0.5 and not any(v[idx[f"kind_{k}"]] for k in ("lights", "reactor"))
+    env.close()
+
+
+def test_a_closed_door_hides_what_is_behind_it():
+    from amongus_rl.layout import SABOTAGE_FIELDS
+    env = make(num_players=4, vision_radius=8.0, map_view=(32, 0.5))
+    env.reset(seed=0)
+    me, other = env._state["players"][0], env._state["players"][1]
+    me["role"], me["pos"], other["pos"] = "crew", [5.0, 5.0], [8.0, 5.0]
+    door = {"slot": 2, "pos": [6.5, 5.0], "shadow": [6.5, 3.0, 6.5, 7.0]}
+
+    def sees():
+        return bool(env.layout.slots(env._observe(me["id"])["obs"])[0][0])
+
+    env._state["sabotage_info"].update(doors=[], doors_closed=[])
+    assert sees()
+    env._state["sabotage_info"].update(doors=[door], doors_closed=[2])
+    assert not sees()
+    assert env._observe(me["id"])["sabotage"][SABOTAGE_FIELDS.index("door_2")] == 1.0   # the door does not hide itself
+    env._state["phase"] = "meeting"
+    assert sees()
+    env._state["phase"], me["alive"] = "playing", False
+    assert sees()                                                                       # a ghost
+    env.close()
+
+
+def test_a_crewmate_knows_only_the_closed_doors_it_sees_and_never_the_sabotage_cooldown():
+    from amongus_rl.layout import SABOTAGE_FIELDS
+    idx = {k: i for i, k in enumerate(SABOTAGE_FIELDS)}
+    env = make(num_players=4, vision_radius=3.0)
+    env.reset(seed=0)
+    imp = next(p for p in env._state["players"] if p["role"] == "impostor")
+    crew = next(p for p in env._state["players"] if p["role"] == "crew")
+    crew["pos"] = [5.0, 5.0]
+    env._state["sabotage_info"] = {"active": False, "kind": None, "countdown": -1.0, "timer": 15.0, "timer_full": 30.0, "doors_closed": [0, 3, 5],
+                                   "doors": [{"slot": 0, "pos": [6.0, 5.0]}, {"slot": 3, "pos": [5.0, 15.0]}, {"slot": 5, "pos": [15.0, 5.0]}, {"slot": 5, "pos": [5.0, 7.0]}]}
+
+    def doors(agent):
+        v = env._observe(agent)["sabotage"]
+        return {k for k in range(16) if v[idx[f"door_{k}"]] == 1.0}
+
+    assert doors(imp["id"]) == {0, 3, 5} and env._observe(imp["id"])["sabotage"][idx["cooldown"]] == 0.5   # its sabotage map; 15 s of the 30 s the game reports
+    assert doors(crew["id"]) == {0, 5}                                       # slot 3 is far away; one of slot 5's two doors is near
+    assert env._observe(crew["id"])["sabotage"][idx["cooldown"]] == 0.0      # it has no sabotage button
+    env._localmap = LocalMap(fine_grid(walls_col=5.5), (32, 0.5), 8.0)
+    assert doors(crew["id"]) == {5}                                          # a wall now stands before slot 0's door
+    env._state["phase"] = "meeting"
+    assert doors(crew["id"]) == set()                                        # at the table it sees no door
+    env._state["phase"], crew["alive"] = "playing", False
+    assert doors(crew["id"]) == {0, 3, 5}                                    # a ghost sees the whole ship
+    env.close()
+
+
+def test_sabotaged_communications_hide_the_tasks_as_the_game_does():
+    from amongus_rl.layout import task_row_type
+    env = make(num_players=4)
+    env.reset(seed=0)
+    players = env._state["players"]
+    imp = next(p["id"] for p in players if p["role"] == "impostor")
+    crew = next(p for p in players if p["role"] == "crew")
+    rows = []
+    for a in (imp, crew["id"]):
+        rows += [{"player": a, "id": 1, "type": "SwipeCard", "room": "Admin", "step": 0, "max_step": 1, "locations": [[1.0, 1.0]]},
+                 {"player": a, "id": 2, "type": "FixComms", "room": "Comms", "step": 0, "max_step": None, "locations": [[9.0, 9.0]]}]
+    env._tasks_cache = (env._state["tick"], tuple(int(p["tasks_done"]) for p in players), rows)
+    listed = lambda a: [task_row_type(r) for r in env._observe(a)["tasks"] if r[0] > 0.5]  # noqa: E731
+    env._state["sabotage_info"] = {"active": True, "kind": "lights", "countdown": -1.0, "timer": 0.0, "doors_closed": []}
+    assert listed(crew["id"]) == ["SwipeCard", "FixComms"] and len(env._pending_spots(crew["id"])) == 2     # another sabotage hides nothing
+    env._state["sabotage_info"]["kind"] = "comms"
+    for alive in (True, False):                                             # the HUD says only "Comms Sabotaged", to a ghost too
+        crew["alive"] = alive
+        assert listed(crew["id"]) == ["FixComms"]
+    assert listed(imp) == ["SwipeCard", "FixComms"]                         # an impostor keeps its list
+    assert env._pending_spots(crew["id"]) == env._pending_spots(imp) == [(9.0, 9.0)]   # no task icon for anyone, only the repair
+    assert len(env.pending_tasks(crew["id"])) == 2                          # bots' and rewards' view is unchanged
+    env.close()
+
+
+def test_cooldowns_use_the_full_duration_the_game_reports():
+    env = make(num_players=4)
+    env.reset(seed=0)
+    me = env._state["players"][0]
+    cd = lambda f: round(env.layout.self_view(env._observe("player_0")["obs"])[f], 6)  # noqa: E731
+    me["cooldown_full"] = {"kill": 25.0, "ability": 0.0, "ability2": 0.0, "sabotage": 30.0}
+    me["cooldowns"] = {"kill": 10.0, "ability": 8.0, "ability2": 0.0, "sabotage": 10.0}
+    assert (cd("cd_kill"), cd("cd_sabotage")) == (0.4, round(10 / 30, 6))    # the first value of the match is not 1
+    assert cd("cd_ability") == 1.0                                           # unknown full duration: the largest value seen
+    me["cooldowns"]["kill"] = 25.0
+    assert cd("cd_kill") == 1.0
+    me["cooldowns"]["kill"] = 10.0
+    assert cd("cd_kill") == 0.4                                              # the same seconds read the same before and after the first kill
+    me["cooldowns"]["kill"] = 40.0
+    assert cd("cd_kill") == 1.0                                              # never above 1
     env.close()
 
 

@@ -218,7 +218,7 @@ class AmongUsParallelEnv(ParallelEnv):
         self._minimap = None   # MiniMap (the game's own map, whole ship), created with the local map
         self._frame: np.ndarray | None = None  # pixels of the local player's screen (with `pixels`), re-read every step
         self._spirit_seen: dict[str, set[int]] = {}  # ids of the Spirit Guide messages already announced in `infos`, per player
-        self._cd_max: dict[tuple[str, str], float] = {}   # largest cooldown seen per player and button (normalizes the cooldowns)
+        self._cd_max: dict[tuple[str, str], float] = {}   # largest cooldown seen per player and button (the scale when the game does not report the full duration)
         self._sab_max: dict[str, float] = {}               # largest countdown seen per sabotage
         self._sab_cd_max = 0.0                             # largest sabotage-system cooldown seen
         self._recorder = MatchRecorder(record_dir) if record_dir else None
@@ -329,7 +329,7 @@ class AmongUsParallelEnv(ParallelEnv):
         """The observation needs mod features (bodies, Spirit Guide message, meeting, sabotage, cooldowns and `frame` if `pixels`). An old mod would fail silently."""
         have = set(self._mod_info.get("features", []))
         need = {"body_positions", "spirit_msg", "meeting", "sabotage_info", "cooldowns"} | ({"frame"} if self.pixels else set())
-        need |= {"light_radius"} if self.mod_address is not None else set()
+        need |= {"light_radius", "closed_doors", "cooldown_full"} if self.mod_address is not None else set()
         if need - have:
             raise RuntimeError(f"the mod does not offer {sorted(need - have)} (observation features): rebuild and install the mod (scripts/install_mod.sh) and restart the game")
         facts = sorted(FACT_TERMS & set(self.intermediate_rewards))
@@ -754,7 +754,7 @@ class AmongUsParallelEnv(ParallelEnv):
         out = {"obs": obs, "ui": self._ui(me), "action_mask": self._mask(me)}
         out["spirit"] = self._spirit(me)[0]
         out["meeting"] = self._meeting(s)
-        out["sabotage"] = self._sabotage(s)
+        out["sabotage"] = self._sabotage(s, me)
         out["tasks"] = self._tasks_list(agent)
         if self.map_view:
             out["map"] = self._map_layers(agent, me)
@@ -796,8 +796,13 @@ class AmongUsParallelEnv(ParallelEnv):
             return True
         return bool(p["alive"]) and not p.get("in_vent") and not p.get("invisible")
 
-    def _in_view(self, me: dict[str, Any], pos: list[float]) -> bool:
-        """`pos` is in `me`'s field of view: the game's light radius and the shadow (walls); a ghost has unlimited vision and in a meeting everyone is at the table."""
+    def _door_shadows(self, but: Any = None) -> list[tuple[float, float, float, float]]:
+        """The boxes with which the closed doors block the light (`sabotage_info.doors[].shadow`), without the door `but`."""
+        doors = ((self._state or {}).get("sabotage_info") or {}).get("doors") or []
+        return [tuple(d["shadow"]) for d in doors if d is not but and d.get("shadow")]
+
+    def _in_view(self, me: dict[str, Any], pos: list[float], door: Any = None) -> bool:
+        """`pos` is in `me`'s field of view: the game's light radius and the shadow (walls and closed doors; `door` = the door being looked at, which does not hide itself); a ghost has unlimited vision and in a meeting everyone is at the table."""
         if not me["alive"] or (self._state or {}).get("phase") == "meeting":  # ghost: unlimited vision; in a meeting everyone is at the table
             return True
         r = self._light_radius(me)
@@ -805,7 +810,7 @@ class AmongUsParallelEnv(ParallelEnv):
         if d > r:
             return False
         if self._localmap is not None and me["alive"]:
-            return self._localmap.sees((me["pos"][0], me["pos"][1]), (pos[0], pos[1]), r)
+            return self._localmap.sees((me["pos"][0], me["pos"][1]), (pos[0], pos[1]), r, self._door_shadows(door))
         return True
 
     def _light_radius(self, me: dict[str, Any]) -> float:
@@ -827,13 +832,15 @@ class AmongUsParallelEnv(ParallelEnv):
         return images, recent
 
     def _cooldowns(self, agent: str, me: dict[str, Any]) -> list[float]:
-        """Remaining fraction of each cooldown (kill, ability, ability 2, sabotage); 0 = ready. Normalized by the largest value seen in this episode."""
+        """Remaining fraction of each cooldown (kill, ability, ability 2, sabotage); 0 = ready. The whole is the full duration the game reports (`cooldown_full`: the room's options);
+        without it (0), the largest value seen in this episode."""
         cd = me.get("cooldowns") or {}
+        full = me.get("cooldown_full") or {}
         out = []
         for _field, key in zip(COOLDOWN_FIELDS, ("kill", "ability", "ability2", "sabotage")):
             rem = max(float(cd.get(key, 0.0) or 0.0), 0.0)
-            mx = max(self._cd_max.get((agent, key), 0.0), rem)
-            self._cd_max[(agent, key)] = mx
+            seen = self._cd_max[(agent, key)] = max(self._cd_max.get((agent, key), 0.0), rem)
+            mx = float(full.get(key, 0.0) or 0.0) or seen
             out.append(min(rem / mx, 1.0) if mx > 0 else 0.0)
         return out
 
@@ -886,8 +893,17 @@ class AmongUsParallelEnv(ParallelEnv):
                     out[mat + voter * (n + 1) + col] = 1.0
         return out
 
-    def _sabotage(self, s: dict[str, Any]) -> np.ndarray:
-        """Active sabotage: which, countdown and system cooldown (fractions of the largest value seen) and closed doors per slot."""
+    def _closed_doors_for(self, me: dict[str, Any], info: dict[str, Any]) -> set[int]:
+        """The door slots `me` knows are closed. An impostor knows them all (its sabotage map); a crewmate only those with a closed door in its field of view, and none in a meeting."""
+        if me["role"] == "impostor":
+            return {int(k) for k in info.get("doors_closed", [])}
+        if (self._state or {}).get("phase") == "meeting":
+            return set()
+        return {int(d["slot"]) for d in info.get("doors", []) if self._in_view(me, d["pos"], door=d)}
+
+    def _sabotage(self, s: dict[str, Any], me: dict[str, Any]) -> np.ndarray:
+        """The sabotage as player `me` knows it: which one is active and its countdown (the alert everyone gets), the system's cooldown (impostors only: only they have the sabotage button) and the
+        closed doors it knows of, per slot."""
         out = np.zeros(len(SABOTAGE_FIELDS), np.float32)
         info = s.get("sabotage_info")
         if not info:
@@ -901,12 +917,14 @@ class AmongUsParallelEnv(ParallelEnv):
             if cd >= 0:
                 self._sab_max[kind] = max(self._sab_max.get(kind, 0.0), cd)
                 out[idx["countdown"]] = min(cd / self._sab_max[kind], 1.0) if self._sab_max[kind] > 0 else 0.0
-        timer = max(float(info.get("timer", 0.0)), 0.0)
-        self._sab_cd_max = max(self._sab_cd_max, timer)
-        out[idx["cooldown"]] = min(timer / self._sab_cd_max, 1.0) if self._sab_cd_max > 0 else 0.0
-        for slot in info.get("doors_closed", []):
-            if 0 <= int(slot) < protocol.N_DOORS:
-                out[idx[f"door_{int(slot)}"]] = 1.0
+        if me["role"] == "impostor":
+            timer = max(float(info.get("timer", 0.0)), 0.0)
+            self._sab_cd_max = max(self._sab_cd_max, timer)
+            full = float(info.get("timer_full", 0.0) or 0.0) or self._sab_cd_max
+            out[idx["cooldown"]] = min(timer / full, 1.0) if full > 0 else 0.0
+        for slot in self._closed_doors_for(me, info):
+            if 0 <= slot < protocol.N_DOORS:
+                out[idx[f"door_{slot}"]] = 1.0
         return out
 
     @staticmethod
@@ -919,6 +937,8 @@ class AmongUsParallelEnv(ParallelEnv):
         """The player's own task list, as in the HUD: present, done, progress, then the type and the room one-hot (columns of the game's enums)."""
         out = np.zeros((MAX_TASKS, len(TASK_FIELDS)), np.float32)
         mine = sorted((t for t in self._task_report(12) if t.get("player") == agent and self._is_task_line(t)), key=lambda t: t.get("id", 0))
+        if self._comms_down() and not any(p["id"] == agent and p["role"] == "impostor" for p in self._state["players"]):
+            mine = [t for t in mine if t.get("type") in protocol.SABOTAGE_TASK_TYPES]   # the HUD replaces a crewmate's list with "Comms Sabotaged"; an impostor keeps its own
         for k, t in enumerate(mine[:MAX_TASKS]):
             mx = max(int(t.get("max_step") or 1), 1)
             step = int(t.get("step") or 0)
@@ -929,9 +949,16 @@ class AmongUsParallelEnv(ParallelEnv):
             out[k, TASK_ROOM_COL + rm] = 1.0
         return out
 
+    def _comms_down(self) -> bool:
+        """Communications are sabotaged now."""
+        info = (self._state or {}).get("sabotage_info") or {}
+        return bool(info.get("active")) and info.get("kind") == "comms"
+
     def _pending_spots(self, agent: str) -> list[tuple[float, float]]:
-        """The consoles where the agent's pending tasks are done now (what the game's map shows as task icons)."""
-        return [(loc[0], loc[1]) for t in self.pending_tasks(agent, max_age=12) for loc in t["locations"]]
+        """The consoles where the agent's pending tasks are done now (what the game's map shows as task icons). With communications sabotaged the game's map shows no task icon to anyone, impostors
+        included: only the repair's console is left (the HUD's arrow points at it)."""
+        down = self._comms_down()
+        return [(loc[0], loc[1]) for t in self.pending_tasks(agent, max_age=12) if not down or t.get("type") in protocol.SABOTAGE_TASK_TYPES for loc in t["locations"]]
 
     def _map_layers(self, agent: str, me: dict[str, Any]) -> np.ndarray:
         """Local map layers around the agent (`localmap.py`): only what it would see, plus the floor plan and its own pending tasks."""
@@ -940,7 +967,7 @@ class AmongUsParallelEnv(ParallelEnv):
         others = [(p["pos"][0], p["pos"][1]) for p in self._state["players"] if p["id"] != agent and p["alive"] and self._sees_player(me, p)]
         bodies = [(b[0], b[1]) for b in self._state.get("body_positions", []) if self._in_view(me, b)]
         tasks = self._pending_spots(agent)
-        return self._localmap.render(pos, others, bodies, tasks, ghost=not me["alive"], radius=self._light_radius(me), vents=self._vents_for(me))
+        return self._localmap.render(pos, others, bodies, tasks, ghost=not me["alive"], radius=self._light_radius(me), vents=self._vents_for(me), doors=self._door_shadows())
 
     def _vents_for(self, me: dict[str, Any]) -> list[tuple[float, float]] | None:
         """The vents to draw for `me`: all of them for whoever uses vents (impostors, the Engineer) or sees the whole ship (a ghost); for a crewmate only the ones in its field of view,
